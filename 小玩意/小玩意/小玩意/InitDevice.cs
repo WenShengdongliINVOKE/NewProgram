@@ -89,7 +89,8 @@ namespace 小玩意
                     DeviceBrand = item.DeviceBrand,
                     Port = int.TryParse(item.Port, out int port) ? port : 0,
                     SerialPortName = item.SerialPort,
-                    BaudRate = int.TryParse(item.BaudRate, out int baud) ? baud : 9600
+                    BaudRate = int.TryParse(item.BaudRate, out int baud) ? baud : 9600,
+                    AutoConnect = IsTrue(item.AutoConnect)
                 });
             }
 
@@ -186,6 +187,19 @@ namespace 小玩意
             var s when s.Equals("Real", StringComparison.OrdinalIgnoreCase) => PlcDataType.Real,
             _ => throw new ArgumentException($"不支持的数据类型: {str.ToString()}")
         };
+
+        /// <summary>
+        /// 解析配置里的开关列（如「是否连接」）。
+        /// 作用：把配置文本转成布尔值，只有 TRUE 算真。
+        /// 目的：这一列是人手填的，大小写和前后空格都可能不一致（"true"、"True "、"TRUE"），
+        ///      统一去掉空格并转成大写再比较，避免因为多打一个空格导致整台设备不连接，
+        ///      而界面上只会表现为"没反应"，很难反查到是配置多了一个空格。
+        ///      留空或填其他值一律按 FALSE 处理——宁可不连，也不要在没接线的设备上空等超时。
+        /// </summary>
+        /// <param name="value">配置单元格原文</param>
+        /// <returns>是否为 TRUE</returns>
+        private static bool IsTrue(string? value)
+            => !string.IsNullOrWhiteSpace(value) && value.Trim().ToUpperInvariant() == "TRUE";
 
 
 

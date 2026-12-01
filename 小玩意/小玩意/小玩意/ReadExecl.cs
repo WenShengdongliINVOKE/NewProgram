@@ -81,9 +81,10 @@ namespace 小玩意
                     foreach (var row in dataRows)
                     {
                         //Console.WriteLine($"📌 第 {rowIndex} 行数据：");
-                        // 8 列：设备名称 / 连接方式 / 设备IP / 设备类型 / 设备型号 / 端口号 / 串口号 / 波特率
+                        // 9 列：设备名称 / 连接方式 / 设备IP / 设备类型 / 设备型号 / 端口号 / 串口号 / 波特率 / 是否连接
                         rowData.Sheet1.Add((Text(row, 1), Text(row, 2), Text(row, 3), Text(row, 4),
-                                            Text(row, 5), Text(row, 6), Text(row, 7), Text(row, 8)));
+                                            Text(row, 5), Text(row, 6), Text(row, 7), Text(row, 8),
+                                            Text(row, 9)));
 
                         rowIndex++;
                     }

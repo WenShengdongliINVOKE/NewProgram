@@ -378,7 +378,13 @@
                         <controls:PlcDetailPanel DataContext="{Binding PlcDetail}"/>
                     </Grid>
 
-                    <!-- 非西门子品牌：通讯类尚未实现，给出明确提示而不是空白 -->
+                    <!--
+                        兜底提示：该品牌是 PLC 但没能建立详情模型时显示。
+                        作用：避免右侧只剩一片空白，让人不知道是没配置还是程序出错。
+                        目的：原来这里的文案是「该品牌的通讯类尚未实现」，属于早期六个品牌
+                              只有西门子能连时留下的说明；现在六种通讯实现都已具备，
+                              正常情况不会走到这里，文案改成指向配置表更贴近真实原因。
+                    -->
                     <Border>
                         <Border.Style>
                             <Style TargetType="Border" BasedOn="{StaticResource PanelCardStyle}">
@@ -398,7 +404,7 @@
                         <StackPanel>
                             <TextBlock Text="PLC 详细信息"
                                        FontSize="13" FontWeight="SemiBold" Foreground="#FF374151"/>
-                            <TextBlock Text="该品牌的通讯类尚未实现，暂无点位数据。通讯补上之后，这里会自动显示设备列表与实时点位。"
+                            <TextBlock Text="暂无可显示的设备与点位。请检查 ini\配置文件.xlsx 的设备表中是否配置了该品牌的设备。"
                                        TextWrapping="Wrap" FontSize="12"
                                        Foreground="#FF9CA3AF" Margin="0,10,0,0"/>
                         </StackPanel>
@@ -406,33 +412,28 @@
                 </StackPanel>
             </ScrollViewer>
 
-            <!-- 底部操作栏 -->
+            <!-- 底部状态栏 -->
             <Border Grid.Row="2"
                     Background="White"
                     BorderBrush="#FFE5E7EB"
                     BorderThickness="0,1,0,0"
                     Padding="24,12">
                 <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-
                     <StackPanel VerticalAlignment="Center">
-                        <TextBlock Text="连接状态" FontSize="11" Foreground="#FF9CA3AF"/>
+                        <!--
+                            这里原来是一个「连接选中设备」按钮，现已移除。
+                            作用：连接改为后台自动发起，不再由操作员点击触发。
+                            目的：现场上位机是无人值守运行的，开机后还要人工点一次才连上，
+                                  一旦中途断线也没人补点；改成按配置表的「是否连接」列自动连接，
+                                  操作员只需要看状态，不必记得点按钮。
+                        -->
+                        <TextBlock Text="连接状态（按配置表「是否连接」列自动建立）"
+                                   FontSize="11" Foreground="#FF9CA3AF"/>
                         <TextBlock Text="{Binding ConnectionStateText}"
                                    FontSize="14"
                                    Foreground="#FF111827"
                                    Margin="0,2,0,0"/>
                     </StackPanel>
-
-                    <Button Grid.Column="1"
-                            Content="连接选中设备"
-                            Command="{Binding ConnectCommand}"
-                            Width="160"
-                            Height="40"
-                            FontSize="14"
-                            Style="{StaticResource ModernButtonStyle1}"/>
                 </Grid>
             </Border>
         </Grid>

@@ -40,9 +40,6 @@ namespace 小玩意.ViewModel
         /// <summary>左侧导航的三个分组</summary>
         public ObservableCollection<DeviceNavItem> NavGroups { get; } = new();
 
-        /// <summary>连接当前选中品牌的命令</summary>
-        public ICommand ConnectCommand { get; }
-
         private DeviceNavItem? _selectedItem;
 
         /// <summary>
@@ -68,9 +65,12 @@ namespace 小玩意.ViewModel
             LoadConfigOnce();
             BuildNavigation();
 
-            ConnectCommand = new RelayCommand(ConnectSelected, () => IsPlcSelected);
-
             logger.Info("连接设备页初始化完成");
+
+            // 作用：页面初始化完成后立即按配置自动连接。
+            // 目的：界面上的「连接选中设备」按钮已移除，改为进页面即连；
+            //      只连设备表「是否连接」列为 TRUE 的设备，避免为没接线的设备白等驱动超时。
+            AutoConnectAll();
         }
 
         #region 右侧面板的派生属性
@@ -480,79 +480,48 @@ namespace 小玩意.ViewModel
             OnPropertyChanged(nameof(IsGroupSelected));
             OnPropertyChanged(nameof(HasCommunicationImpl));
             OnPropertyChanged(nameof(ImplementationText));
-            // 切换品牌后状态归零，否则会显示上一个品牌的连接结果，容易误判
-            ConnectionStateText = IsPlcSelected ? "未连接" : "—";
 
-            (ConnectCommand as RelayCommand)?.NotifyCanExecuteChanged();
+            // 作用：不再在切换品牌时重置连接状态。
+            // 目的：连接现在是进页面时按配置自动建立的，状态表达的是"全局有多少台已连上"，
+            //      不是某个品牌的状态。切换品牌时把它改回"未连接"，会让已经连上的设备
+            //      看起来像没连——而这个数字本来也不会因为换了个品牌就变化。
         }
 
         /// <summary>
-        /// 连接当前选中的品牌。
-        /// 作用：按品牌分派到各自的连接逻辑。
-        /// 目的：界面上只有一个连接按钮，避免为每个品牌各做一个按钮；
-        ///      新增品牌时只需要在这里加一条分支，界面不用动。
+        /// 按配置自动连接设备。
+        /// 作用：把设备表里「是否连接」列为 TRUE 的设备并行建连，并统计成功台数。
+        /// 目的：界面上的「连接选中设备」按钮已移除。现场上位机是无人值守运行的，
+        ///      开机后还要人工点一次才连上，中途重启也没人补点；改成按配置自动连接后，
+        ///      操作员只需要看状态。只连标记为 TRUE 的设备，是因为调试阶段往往只接了其中几台，
+        ///      全量连接会在没接线的设备上逐台等驱动超时，状态栏长时间停在"连接中"，
+        ///      看起来和程序卡死没有区别。
         /// </summary>
-        private void ConnectSelected()
+        private void AutoConnectAll()
         {
-            if (SelectedItem?.Brand is not { } brand) return;
-
-            if (!brand.HasCommunicationImpl)
-            {
-                // 作用：没有通讯实现时明确告知，而不是让按钮静默无反应。
-                // 目的：操作员点了没反应会以为程序卡死，进而反复点击或直接报修。
-                ConnectionStateText = "通讯类尚未实现";
-                ErrorViewModel.Errornotice($"{brand.DisplayName} 的通讯类尚未实现，暂时无法连接。", true, 1);
-                return;
-            }
-
-            // 作用：按品牌名从配置里筛出属于该品牌的设备。
-            // 目的：原来只认西门子、三菱两种品牌类型，其余品牌直接走到"该品牌无连接入口"，
-            //      即使通讯类已经写好也连不上。现在品牌类名去掉 Plc 后缀正好等于配置表里
-            //      的型号写法（SiemensPlc → Siemens），按这个关键字筛选即可覆盖全部品牌。
-            string brandKey = brand.ModelType.Name.Replace("Plc", string.Empty, StringComparison.Ordinal);
-
             List<S7Model> devices = (InitDevice.DeviceModels ?? new List<S7Model>())
-                .Where(d => d.DeviceBrand?.Contains(brandKey, StringComparison.OrdinalIgnoreCase) == true)
+                .Where(d => d.AutoConnect)
                 .ToList();
 
             if (devices.Count == 0)
             {
-                ConnectionStateText = "配置里没有该品牌的设备";
-                ErrorViewModel.Errornotice($"配置清单里没有「{brand.DisplayName}」的设备，请检查 ini\\配置文件.xlsx。", true, 1);
+                ConnectionStateText = "没有需要自动连接的设备";
+                logger.Info("设备表中没有标记为 TRUE 的设备，跳过自动连接");
                 return;
             }
 
-            ConnectDevices(devices, brand.DisplayName);
-        }
+            ConnectionStateText = $"后台连接中（{devices.Count} 台）…";
 
-        /// <summary>
-        /// 连接指定的一批设备。
-        /// 作用：为每台设备创建对应品牌的通讯对象、建立连接，并统计成功台数。
-        /// 目的：原来这个方法是写死的西门子版本（ConnectSiemens），只能 new Siemens。
-        ///      品牌一多就得为每个品牌复制一份几乎相同的循环，而且"连接"和"创建"的细节
-        ///      在各品牌并不一致（西门子构造即连，三菱/松下要显式调 Connect），
-        ///      复制代码时很容易漏掉某一步，表现为"某个品牌连不上"。
-        ///      统一到一个循环里，由 CreateDevice 负责按型号分派，差异只存在于那一个方法内。
-        /// </summary>
-        /// <param name="devices">要连接的设备清单</param>
-        /// <param name="brandName">品牌显示名，用于日志与提示</param>
-        private void ConnectDevices(List<S7Model> devices, string brandName)
-        {
-            ConnectionStateText = "正在连接…";
-
-            // 作用：把连接动作放到后台线程。
-            // 目的：各驱动的 ConnectServer 都是同步阻塞调用，在界面线程执行会直接假死到超时。
             Task.Factory.StartNew(() =>
             {
                 _siemens ??= new List<IPlccommiunctionCommand>();
 
-                // 先清掉同地址的旧实例，避免反复点击连接后列表里堆出重复连接
-                // 地址从契约的 Address 属性取：集合是接口类型，拿不到具体类型的私有字段
-                _siemens.RemoveAll(p => devices.Any(d => d.S7Address == p.Address));
-
                 int okCount = 0;
 
-                foreach (S7Model device in devices)
+                // 作用：并行连接各台设备。
+                // 目的：驱动连接是同步阻塞且带超时的，串行执行时总耗时等于所有设备超时之和——
+                //      六台没接线的设备足以让状态栏停在"连接中"半分钟以上。
+                //      每台设备用的是各自独立的驱动对象，彼此没有共享状态，并行是安全的。
+                Parallel.ForEach(devices, device =>
                 {
                     try
                     {
@@ -561,30 +530,39 @@ namespace 小玩意.ViewModel
                         if (comm is null)
                         {
                             logger.Warn($"设备 {device.DeviceName}（型号 {device.DeviceBrand}）没有对应的通讯实现，已跳过");
-                            continue;
+                            return;
                         }
 
-                        // 西门子在构造时已经连过，这里再连一次是空操作；
+                        // 西门子构造时已经连过，这里再连是空操作；
                         // 其余品牌构造只建对象，必须显式连接，否则读点位会全部返回默认值
                         if (!comm.IsConnected) comm.Connect();
 
-                        _siemens.Add(comm);
-                        if (comm.IsConnected) okCount++;
+                        // Parallel 的回调跑在线程池上，多个线程会同时改这个集合；
+                        // 不加锁会抛"集合已被修改"或悄悄丢元素
+                        lock (_siemens)
+                        {
+                            _siemens.RemoveAll(p => p.Address == comm.Address);
+                            _siemens.Add(comm);
+                        }
+
+                        if (comm.IsConnected) Interlocked.Increment(ref okCount);
                     }
                     catch (Exception ex)
                     {
-                        // 单台失败不中断其余设备，配置里某一台地址写错不该让整条线都连不上
-                        logger.Error(ex, $"连接{brandName}设备失败：{device.DeviceName} / {device.S7Address}");
+                        // 单台失败不中断其余设备，某台地址写错不该让整条线都连不上
+                        logger.Error(ex, $"自动连接设备失败：{device.DeviceName} / {device.S7Address}");
                     }
-                }
+                });
 
                 // 回到 UI 线程刷新：这些属性绑定在界面上，跨线程赋值会抛异常
                 Application.Current?.Dispatcher.Invoke(() =>
                 {
-                    ConnectionStateText = okCount > 0 ? $"已连接 {okCount} / {devices.Count} 台" : "连接失败";
+                    ConnectionStateText = okCount > 0
+                        ? $"已自动连接 {okCount} / {devices.Count} 台"
+                        : "自动连接失败（设备可能未上电）";
                 });
 
-                logger.Info($"{brandName} 连接完成：成功 {okCount} / 共 {devices.Count} 台");
+                logger.Info($"自动连接完成：成功 {okCount} / 共 {devices.Count} 台");
             });
         }
 

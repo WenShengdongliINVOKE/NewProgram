@@ -60,6 +60,99 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <!--
+            点位表格的整套样式。
+            作用：把 DataGrid 及其行、列头、单元格的样式全部显式指定。
+            目的：Styles.xaml 里有全局隐式样式，其中 DataGrid 的 Height 被固定成 10，
+                  行高 55、行底色 AliceBlue、列头是橙色边框的定制模板。
+                  不整套覆盖的话，表格要么只有一条缝看不见，要么配色与页面完全不符；
+                  而且因为那是隐式样式，只改属性没用，必须换掉模板。
+        -->
+        <Style x:Key="DetailGridStyle" TargetType="DataGrid">
+            <Setter Property="AutoGenerateColumns" Value="False"/>
+            <Setter Property="IsReadOnly" Value="True"/>
+            <Setter Property="CanUserAddRows" Value="False"/>
+            <Setter Property="CanUserDeleteRows" Value="False"/>
+            <Setter Property="CanUserResizeRows" Value="False"/>
+            <Setter Property="CanUserResizeColumns" Value="True"/>
+            <Setter Property="HeadersVisibility" Value="Column"/>
+            <Setter Property="GridLinesVisibility" Value="Horizontal"/>
+            <Setter Property="HorizontalGridLinesBrush" Value="#FFF3F4F6"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <!-- 全局样式把高度写死成 10，这里必须恢复成随内容/容器伸缩 -->
+            <Setter Property="Height" Value="Auto"/>
+            <Setter Property="RowHeight" Value="34"/>
+            <Setter Property="SelectionMode" Value="Single"/>
+            <Setter Property="SelectionUnit" Value="FullRow"/>
+            <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
+        </Style>
+
+        <Style x:Key="DetailGridHeaderStyle" TargetType="DataGridColumnHeader">
+            <Setter Property="Height" Value="30"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="FontWeight" Value="Normal"/>
+            <Setter Property="Foreground" Value="#FF9CA3AF"/>
+            <Setter Property="Cursor" Value="Arrow"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="DataGridColumnHeader">
+                        <Border Background="Transparent"
+                                BorderBrush="#FFF3F4F6"
+                                BorderThickness="0,0,0,1"
+                                Padding="10,0,0,0">
+                            <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Left"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 全局行样式是 AliceBlue 底 + 55 行高，且带鼠标悬停变色，这里整体换掉 -->
+        <Style x:Key="DetailGridRowStyle" TargetType="DataGridRow">
+            <Setter Property="Height" Value="34"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="#FF111827"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="#FFFDF3EC"/>
+                </Trigger>
+                <Trigger Property="IsSelected" Value="True">
+                    <Setter Property="Background" Value="#FFFDF3EC"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- 全局单元格模板带选中高亮色块，会盖住行底色，这里换成纯内容承载 -->
+        <Style x:Key="DetailGridCellStyle" TargetType="DataGridCell">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Foreground" Value="#FF111827"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="DataGridCell">
+                        <Border Background="Transparent" BorderThickness="0" Padding="10,0,0,0">
+                            <ContentPresenter VerticalAlignment="Center"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 单元格文字样式：列内容较多时用省略号，避免把表格撑出横向滚动条 -->
+        <Style x:Key="DetailGridTextStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Foreground" Value="#FF111827"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+        </Style>
+
+        <!-- 当前值列：用暖色加粗，让读到的数值一眼能从地址里区分出来 -->
+        <Style x:Key="DetailGridValueStyle" TargetType="TextBlock" BasedOn="{StaticResource DetailGridTextStyle}">
+            <Setter Property="Foreground" Value="#FFB45309"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+        </Style>
     </UserControl.Resources>
 
     <!--
@@ -137,45 +230,36 @@
                                HorizontalAlignment="Right" VerticalAlignment="Center"/>
                 </Grid>
 
-                <Grid DockPanel.Dock="Top" Margin="10,0,10,6">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="2*"/>
-                        <ColumnDefinition Width="2*"/>
-                        <ColumnDefinition Width="1.5*"/>
-                    </Grid.ColumnDefinitions>
-                    <TextBlock Text="变量名称" Style="{StaticResource DetailColumnHeaderStyle}"/>
-                    <TextBlock Grid.Column="1" Text="地址" Style="{StaticResource DetailColumnHeaderStyle}"/>
-                    <TextBlock Grid.Column="2" Text="当前值" Style="{StaticResource DetailColumnHeaderStyle}"/>
-                </Grid>
-
-                <ItemsControl ItemsSource="{Binding MyDataValue}">
-                    <ItemsControl.Template>
-                        <ControlTemplate TargetType="ItemsControl">
-                            <ScrollViewer VerticalScrollBarVisibility="Auto"
-                                          HorizontalScrollBarVisibility="Disabled">
-                                <ItemsPresenter/>
-                            </ScrollViewer>
-                        </ControlTemplate>
-                    </ItemsControl.Template>
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                            <Border BorderBrush="#FFF3F4F6" BorderThickness="0,0,0,1" Padding="10,8">
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="2*"/>
-                                        <ColumnDefinition Width="2*"/>
-                                        <ColumnDefinition Width="1.5*"/>
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Text="{Binding Name}" Style="{StaticResource DetailCellStyle}"/>
-                                    <TextBlock Grid.Column="1" Text="{Binding Address}" Style="{StaticResource DetailCellStyle}"/>
-                                    <TextBlock Grid.Column="2" Text="{Binding Value}"
-                                               Style="{StaticResource DetailCellStyle}"
-                                               Foreground="#FFB45309" FontWeight="SemiBold"/>
-                                </Grid>
-                            </Border>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
+                <!--
+                    点位表格。
+                    作用：用 DataGrid 展示 GetAllPlcDataAddress 读回来的全部点位（名称 / 地址 / 当前值）。
+                    目的：原来是一堆手写的 Grid + ItemsControl，列头与内容是两套独立布局，
+                          列宽稍有出入就对不齐，也没法调整列宽、没法滚动排序。
+                          换成 DataGrid 之后，列头、行、滚动都由控件自己管，
+                          列宽用星号比例分配，界面缩放时也不会错位。
+                    说明：不管设备有没有连上，这里都会列出点位——未连接时「当前值」显示「未连接」，
+                          这样操作员至少能看到这台设备配了哪些点，而不是看到一片空白。
+                -->
+                <DataGrid ItemsSource="{Binding MyDataValue}"
+                          Style="{StaticResource DetailGridStyle}"
+                          ColumnHeaderStyle="{StaticResource DetailGridHeaderStyle}"
+                          RowStyle="{StaticResource DetailGridRowStyle}"
+                          CellStyle="{StaticResource DetailGridCellStyle}">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="变量名称"
+                                            Binding="{Binding Name}"
+                                            Width="2*"
+                                            ElementStyle="{StaticResource DetailGridTextStyle}"/>
+                        <DataGridTextColumn Header="地址"
+                                            Binding="{Binding Address}"
+                                            Width="2*"
+                                            ElementStyle="{StaticResource DetailGridTextStyle}"/>
+                        <DataGridTextColumn Header="当前值"
+                                            Binding="{Binding Value}"
+                                            Width="1.5*"
+                                            ElementStyle="{StaticResource DetailGridValueStyle}"/>
+                    </DataGrid.Columns>
+                </DataGrid>
             </DockPanel>
         </Border>
     </Grid>
