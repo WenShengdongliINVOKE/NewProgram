@@ -80,18 +80,18 @@ namespace 小玩意.PlcModel
         /// 目的：让 FINS 的地址差异停留在品牌类内部，上层轮询代码感知不到。
         /// </summary>
         /// <returns>通讯对象集合；当前版本返回空集合</returns>
-        public List<IPlccommiunctionCommand> GetPlcModels()
+        public List<HslPlcBase> GetPlcModels()
         {
             try
             {
                 var plc = new OmronComm(Ip, Port, NetworkNo, NodeNo);
                 logger.Info($"欧姆龙 PLC 通讯对象已创建：{Ip}:{Port}（网络 {NetworkNo}/节点 {NodeNo}/单元 {UnitNo}）");
-                return new List<IPlccommiunctionCommand> { plc };
+                return new List<HslPlcBase> { plc };
             }
             catch (Exception ex)
             {
                 logger.Error(ex, $"创建欧姆龙 PLC 通讯对象失败：{Ip}:{Port}");
-                return new List<IPlccommiunctionCommand>();
+                return new List<HslPlcBase>();
             }
         }
     }

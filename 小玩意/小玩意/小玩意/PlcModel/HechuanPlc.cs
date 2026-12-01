@@ -54,18 +54,18 @@ namespace 小玩意.PlcModel
         /// 目的：与其他品牌保持同一调用方式，上层轮询逻辑不需要为禾川写特例。
         /// </summary>
         /// <returns>通讯对象集合；当前版本返回空集合</returns>
-        public List<IPlccommiunctionCommand> GetPlcModels()
+        public List<HslPlcBase> GetPlcModels()
         {
             try
             {
                 var plc = new HechuanComm(Ip, Port, Station);
                 logger.Info($"禾川 PLC 通讯对象已创建：{Ip}:{Port}（站号 {Station}）");
-                return new List<IPlccommiunctionCommand> { plc };
+                return new List<HslPlcBase> { plc };
             }
             catch (Exception ex)
             {
                 logger.Error(ex, $"创建禾川 PLC 通讯对象失败：{Ip}:{Port}");
-                return new List<IPlccommiunctionCommand>();
+                return new List<HslPlcBase>();
             }
         }
     }

@@ -9,10 +9,12 @@ namespace 小玩意.Comm
     /// TCP 客户端通讯类。
     /// 作用：以「UTF-8 文本 + 换行符分隔」的帧格式与远端服务端收发报文。
     /// 目的：现场既有西门子、三菱这类走专用协议的 PLC，也有走裸 TCP 文本协议的设备。
-    ///      让本类实现 IPlccommiunctionCommand 之后，界面层可以用同一套读写方法驱动所有设备，
-    ///      不必为每种协议各写一条分支——那种写法每新增一种设备都要改一次界面代码，最容易漏改。
+    ///      本类提供与 HslPlcBase 同名的读写方法（ReadPlc / WritePlcInt32 等），
+    ///      让界面层能用同一套写法驱动两种来源的设备，不必为每种协议各写一条分支。
+    ///      注意：本类不继承 HslPlcBase——它没有寄存器地址的概念，HslCommunication 里也没有对应的点位驱动，
+    ///      硬套继承会丢掉自己的分包逻辑，反而要把已经跑通的收发流程重写一遍。
     /// </summary>
-    public class TcpClient : IDisposable, IPlccommiunctionCommand
+    public class TcpClient : IDisposable
     {
         private static readonly Logger logger = LogManager.GetCurrentClassLogger();
         private readonly System.Net.Sockets.TcpClient _client = new();
@@ -144,7 +146,7 @@ namespace 小玩意.Comm
 
         #endregion
 
-        #region IPlccommiunctionCommand 实现（TCP 版）
+        #region 统一的读写入口（TCP 版）
 
         /// <summary>
         /// 写入 32 位整数。
@@ -278,7 +280,7 @@ namespace 小玩意.Comm
         /// <summary>
         /// 以同步方式发送一条文本报文。
         /// 作用：把文本按「UTF-8 + 换行符」的帧格式写到网络流，并返回是否发送成功。
-        /// 目的：IPlccommiunctionCommand 定义的是同步返回 bool 的方法，而本类原有的 SendAsync 是异步的。
+        /// 目的：这几个读写方法要求同步返回 bool，而本类原有的 SendAsync 是异步的。
         ///      如果在 UI 线程上对 SendAsync 用 .Wait() / .Result 阻塞等待，
         ///      异步续体会被派回 UI 线程，而 UI 线程正被阻塞，两者互相等待就是死锁；
         ///      所以这里直接用 NetworkStream 的同步 Write，不经过 async 状态机，从根上避开死锁。

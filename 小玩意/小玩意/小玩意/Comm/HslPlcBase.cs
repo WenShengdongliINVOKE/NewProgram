@@ -4,14 +4,17 @@ using NLog;
 namespace 小玩意.Comm
 {
     /// <summary>
-    /// 基于 HslCommunication 的 PLC 通讯基类。
+    /// 基于 HslCommunication 的 PLC 通讯基类，也是全项目唯一的 PLC 通讯契约。
     /// 作用：把「读点位、写点位、连接检查、异常兜底」这些各品牌完全一致的部分收敛到一处，
     ///      子类只负责创建驱动对象并转发七个核心读写方法。
     /// 目的：松下、汇川、欧姆龙、Modbus 四个驱动的调用方式几乎一样，
     ///      如果每个类各写一份 ReadPlc 和四个写入方法，就会出现四份几乎相同的代码，
     ///      以后修一个 bug 要改四处，漏一处就是一个只在实际某个品牌上暴露的问题。
+    ///      原来这里还挂着一个 IPlccommiunctionCommand 接口，已删除：
+    ///      那四个方法在整个项目里没有任何一处通过接口调用，上层持有的都是 List&lt;Siemens&gt; 这类具体类型，
+    ///      留一个没人当接口用的接口只会让人误以为存在统一的多态入口。
     /// </summary>
-    public abstract class HslPlcBase : IPlccommiunctionCommand, IDisposable
+    public abstract class HslPlcBase : IDisposable
     {
         private static readonly Logger logger = LogManager.GetCurrentClassLogger();
 
@@ -51,7 +54,7 @@ namespace 小玩意.Comm
         /// <summary>
         /// 读取点位。
         /// 作用：按调用方传入的类型示例推断目标类型，转发到对应的强类型读取方法。
-        /// 目的：接口签名是泛型，但每个品牌驱动的读取方法是分开的（ReadBool / ReadInt16 ...），
+        /// 目的：调用方传进来的是一个类型示例值，而每个品牌驱动的读取方法是分开的（ReadBool / ReadInt16 ...），
         ///      这里做一次分派，子类就不必各自重复这段 switch。
         /// </summary>
         /// <typeparam name="T">由示例值推断的类型</typeparam>
@@ -123,7 +126,7 @@ namespace 小玩意.Comm
         /// <summary>
         /// 写入 32 位整数。
         /// 作用：先把文本解析成 int，再交给驱动写入。
-        /// 目的：接口传的是字符串，不解析就直接给驱动会抛类型转换异常，
+        /// 目的：本方法接收的是字符串，不解析就直接给驱动会抛类型转换异常，
         ///      事先 TryParse 能返回 false 并留下可读的日志。
         /// </summary>
         public bool WritePlcInt32(string DBaddress, string value)
