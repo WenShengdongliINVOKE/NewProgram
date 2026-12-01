@@ -42,35 +42,37 @@ namespace 小玩意
         {
             var Result = ReadExecl.ReadIniFile();
 
-            if (Result.Sheet1.FirstOrDefault(o=>o.Item5!=null).Item5== "Siemens")
+            if (Result is null)
             {
-                foreach (var item in Result.Sheet1)
-                {
-                    DeviceModels.Add(new S7Model()
-                    {
-                        S7Address = item.Item3,
-                        S7Rack = 0,
-                        S7Slot = 0,
-                        CpuType = CpuType.S71200
-                    });
-                }
+                // 作用：配置读不到时直接退出，不再往下解引用。
+                // 目的：ReadIniFile 在文件缺失时会返回 null，原代码紧接着就访问 Result.Sheet1，
+                //      会抛空引用；而那个异常被上层 catch 后只弹一句"读取失败"，
+                //      看不出到底是文件不存在还是格式不对。
+                logger.Error("配置文件未读取成功，设备清单为空");
+                return;
             }
-            else if (Result.Sheet1.FirstOrDefault(o => o.Item5 != null).Item5 == "SanLing")
-            {
-                foreach (var item in Result.Sheet1)
-                {
-                    
-                    DeviceModels.Add(new S7Model()
-                    {
-                        S7Address = item.Item3,
-                        S7Rack = 0,
-                        S7Slot = 0,
-                        CpuType = CpuType.S71200
-                    });
-                }
 
+            // 作用：逐台读取设备表中的设备。
+            // 目的：原来这里是 if(第一台是 Siemens){...} else if(第一台是 SanLing){...} 两段完全相同的副本，
+            //      品牌判断没有产生任何差异；而且配置表为空时 FirstOrDefault 返回 null，取 .Item5 直接崩。
+            //      合并成一个循环后，品牌只作为字段保存，协议由界面按型号识别。
+            foreach (var item in Result.Sheet1)
+            {
+                DeviceModels.Add(new S7Model()
+                {
+                    S7Address = item.Ip,
+                    S7Rack = 0,
+                    S7Slot = 0,
+                    CpuType = CpuType.S71200,
+                    DeviceName = item.DeviceName,
+                    ConnectionType = item.ConnectionType,
+                    DeviceBrand = item.DeviceBrand,
+                    Port = int.TryParse(item.Port, out int port) ? port : 0,
+                    SerialPortName = item.SerialPort,
+                    BaudRate = int.TryParse(item.BaudRate, out int baud) ? baud : 9600
+                });
             }
-           
+
                 foreach (var item in Result.Sheet2)
                 {
                     if (item.Item5.Contains("Siemens"))

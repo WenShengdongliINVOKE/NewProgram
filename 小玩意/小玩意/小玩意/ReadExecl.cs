@@ -81,7 +81,9 @@ namespace 小玩意
                     foreach (var row in dataRows)
                     {
                         //Console.WriteLine($"📌 第 {rowIndex} 行数据：");
-                        rowData.Sheet1.Add(new Tuple<string, string, string, string, string>(row.Cell(1).IsEmpty() ? "" : row.Cell(1).Value.ToString().Trim(), row.Cell(2).IsEmpty() ? "" : row.Cell(2).Value.ToString().Trim(), row.Cell(3).IsEmpty() ? "" : row.Cell(3).Value.ToString().Trim(), row.Cell(4).IsEmpty() ? "" : row.Cell(4).Value.ToString().Trim(), row.Cell(5).IsEmpty() ? "" : row.Cell(5).Value.ToString().Trim()));
+                        // 8 列：设备名称 / 连接方式 / 设备IP / 设备类型 / 设备型号 / 端口号 / 串口号 / 波特率
+                        rowData.Sheet1.Add((Text(row, 1), Text(row, 2), Text(row, 3), Text(row, 4),
+                                            Text(row, 5), Text(row, 6), Text(row, 7), Text(row, 8)));
 
                         rowIndex++;
                     }
@@ -232,6 +234,17 @@ namespace 小玩意
             }
         }
 
+
+        /// <summary>
+        /// 读取单元格文本。
+        /// 作用：空单元格返回空字符串，非空返回去掉首尾空格的文本。
+        /// 目的：原来每一列都手写一遍「IsEmpty ? 空 : 去空格」的三元表达式，
+        ///      从 5 列扩到 8 列就要写 8 遍，既难读又容易漏改；抽成方法后加列只需多传一个参数。
+        /// </summary>
+        /// <param name="row">数据行</param>
+        /// <param name="column">列序号，从 1 开始</param>
+        private static string Text(IXLRow row, int column)
+            => row.Cell(column).IsEmpty() ? string.Empty : row.Cell(column).Value.ToString().Trim();
 
         public static void WriteDataXlsx(SaveModel value)
         {

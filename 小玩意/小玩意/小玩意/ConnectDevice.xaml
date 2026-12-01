@@ -270,19 +270,89 @@
 
             <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="24">
                 <StackPanel>
-                    <!-- 说明卡片 -->
+                    <!-- ============ 通讯协议与连接参数 ============ -->
                     <Border Style="{StaticResource PanelCardStyle}">
                         <StackPanel>
-                            <TextBlock Text="说明"
-                                       FontSize="13"
-                                       FontWeight="SemiBold"
-                                       Foreground="#FF374151"/>
-                            <TextBlock Text="{Binding SelectedDescription}"
+                            <!-- 标题 + 配置文件识别结果 -->
+                            <Grid>
+                                <TextBlock Text="通讯协议"
+                                           FontSize="13"
+                                           FontWeight="SemiBold"
+                                           Foreground="#FF374151"/>
+                                <TextBlock Text="{Binding DetectedProtocolText}"
+                                           HorizontalAlignment="Right"
+                                           VerticalAlignment="Center"
+                                           FontSize="11"
+                                           Foreground="#FF9CA3AF"/>
+                            </Grid>
+
+                            <!--
+                                协议选择。
+                                作用：下拉列出全部支持的协议，默认停在配置文件识别出的那一项。
+                                目的：协议由配置表的「连接方式 + 设备型号」推断，识别不准时
+                                      操作员可以在这里直接改，不必回头改 Excel 再重启。
+                            -->
+                            <ComboBox ItemsSource="{Binding Protocols}"
+                                      SelectedItem="{Binding CurrentProtocol}"
+                                      DisplayMemberPath="DisplayName"
+                                      Height="36"
+                                      Margin="0,12,0,0"
+                                      FontSize="13"
+                                      BorderBrush="#FFD1D5DB"/>
+
+                            <TextBlock Text="{Binding CurrentProtocolDescription}"
                                        TextWrapping="Wrap"
-                                       FontSize="13"
-                                       Foreground="#FF4B5563"
-                                       LineHeight="22"
-                                       Margin="0,10,0,0"/>
+                                       FontSize="11"
+                                       Foreground="#FF9CA3AF"
+                                       LineHeight="18"
+                                       Margin="0,8,0,0"/>
+
+                            <Border Height="1" Background="#FFE5E7EB" Margin="0,16,0,14"/>
+
+                            <!-- 连接参数：全部取自配置文件，只读展示 -->
+                            <TextBlock Text="连接参数（来自配置文件）"
+                                       FontSize="12"
+                                       FontWeight="SemiBold"
+                                       Foreground="#FF6B7280"/>
+
+                            <Grid Margin="0,10,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="90"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="28"/>
+                                    <RowDefinition Height="28"/>
+                                    <RowDefinition Height="28"/>
+                                    <RowDefinition Height="28"/>
+                                    <RowDefinition Height="28"/>
+                                </Grid.RowDefinitions>
+
+                                <TextBlock Grid.Row="0" Text="设备名称" FontSize="12"
+                                           Foreground="#FF6B7280" VerticalAlignment="Center"/>
+                                <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding ParamDeviceName}"
+                                           FontSize="13" Foreground="#FF111827" VerticalAlignment="Center"/>
+
+                                <TextBlock Grid.Row="1" Text="IP 地址" FontSize="12"
+                                           Foreground="#FF6B7280" VerticalAlignment="Center"/>
+                                <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding ParamIp}"
+                                           FontSize="13" Foreground="#FF111827" VerticalAlignment="Center"/>
+
+                                <TextBlock Grid.Row="2" Text="端口号" FontSize="12"
+                                           Foreground="#FF6B7280" VerticalAlignment="Center"/>
+                                <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding ParamPort}"
+                                           FontSize="13" Foreground="#FF111827" VerticalAlignment="Center"/>
+
+                                <TextBlock Grid.Row="3" Text="串口号" FontSize="12"
+                                           Foreground="#FF6B7280" VerticalAlignment="Center"/>
+                                <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding ParamSerialPort}"
+                                           FontSize="13" Foreground="#FF111827" VerticalAlignment="Center"/>
+
+                                <TextBlock Grid.Row="4" Text="波特率" FontSize="12"
+                                           Foreground="#FF6B7280" VerticalAlignment="Center"/>
+                                <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding ParamBaudRate}"
+                                           FontSize="13" Foreground="#FF111827" VerticalAlignment="Center"/>
+                            </Grid>
                         </StackPanel>
                     </Border>
 

@@ -56,6 +56,7 @@ namespace 小玩意.ViewModel
                 if (!SetProperty(ref _selectedItem, value)) return;
 
                 RaiseSelectionChanged();
+                RefreshProtocolPanel();
                 WakeUpPlcDetail();
             }
         }
@@ -126,6 +127,150 @@ namespace 小玩意.ViewModel
                                           .Count();
                 return $"{brandCount} 个品牌 / {NavGroups.Count} 类设备";
             }
+        }
+
+        #endregion
+
+        #region 通讯协议与连接参数
+
+        /// <summary>
+        /// 可选协议列表。
+        /// 作用：供界面下拉框绑定。
+        /// 目的：协议清单集中在 ProtocolCatalog 里定义，界面只负责展示，
+        ///      以后要加协议不必改 XAML。
+        /// </summary>
+        public ObservableCollection<ProtocolOption> Protocols { get; }
+            = new ObservableCollection<ProtocolOption>(ProtocolCatalog.All);
+
+        private ProtocolOption? _currentProtocol;
+
+        /// <summary>
+        /// 当前选中的协议选项。
+        /// 作用：默认取配置文件识别出的结果，也允许操作员手动改。
+        /// 目的：配置表里的「连接方式」一栏往往写得含糊（例如只写"以太网"），
+        ///      识别不准时需要一个能人工指定的入口。
+        /// 注意：与上面那个只读的 SelectedProtocol（协议名文字，用于顶部标签）区分开，
+        ///      这里是完整的选项对象，供下拉框绑定。
+        /// </summary>
+        public ProtocolOption? CurrentProtocol
+        {
+            get => _currentProtocol;
+            set
+            {
+                if (!SetProperty(ref _currentProtocol, value)) return;
+
+                OnPropertyChanged(nameof(CurrentProtocolDescription));
+            }
+        }
+
+        /// <summary>选中协议的说明文字，显示在协议下拉框下方</summary>
+        public string CurrentProtocolDescription => CurrentProtocol?.Description ?? string.Empty;
+
+        private string _detectedProtocolText = "未选择 PLC 设备";
+
+        /// <summary>配置文件识别结果的一句话说明</summary>
+        public string DetectedProtocolText
+        {
+            get => _detectedProtocolText;
+            private set => SetProperty(ref _detectedProtocolText, value);
+        }
+
+        private S7Model? _currentDevice;
+
+        /// <summary>
+        /// 当前品牌对应的设备配置。
+        /// 作用：界面上展示的 IP、端口、串口号都从它取值。
+        /// 目的：一个品牌可能配了多台设备，这里取第一台作为代表并注明总数，
+        ///      避免让人误以为该品牌只配了一台。
+        /// </summary>
+        public S7Model? CurrentDevice
+        {
+            get => _currentDevice;
+            private set
+            {
+                if (!SetProperty(ref _currentDevice, value)) return;
+
+                OnPropertyChanged(nameof(HasCurrentDevice));
+                OnPropertyChanged(nameof(ParamDeviceName));
+                OnPropertyChanged(nameof(ParamIp));
+                OnPropertyChanged(nameof(ParamPort));
+                OnPropertyChanged(nameof(ParamSerialPort));
+                OnPropertyChanged(nameof(ParamBaudRate));
+            }
+        }
+
+        /// <summary>是否找到了可展示的设备配置</summary>
+        public bool HasCurrentDevice => CurrentDevice is not null;
+
+        /// <summary>设备名称</summary>
+        public string ParamDeviceName => CurrentDevice?.DeviceName ?? "—";
+
+        /// <summary>
+        /// IP 地址。
+        /// 作用：展示配置表里的地址。
+        /// 目的：串口设备没有 IP，这里显示「未使用」而不是留空，
+        ///      让操作员能区分「没配」和「这类设备本来就不需要」。
+        /// </summary>
+        public string ParamIp => string.IsNullOrWhiteSpace(CurrentDevice?.S7Address)
+            ? "未使用" : CurrentDevice!.S7Address!;
+
+        /// <summary>端口号</summary>
+        public string ParamPort => CurrentDevice is { Port: > 0 } device ? device.Port.ToString() : "未使用";
+
+        /// <summary>串口号</summary>
+        public string ParamSerialPort => string.IsNullOrWhiteSpace(CurrentDevice?.SerialPortName)
+            ? "未使用" : CurrentDevice!.SerialPortName!;
+
+        /// <summary>
+        /// 波特率。
+        /// 作用：展示串口的波特率。
+        /// 目的：只在使用串口时才有意义，所以串口号为空时统一显示「未使用」，
+        ///      而不是把默认值 9600 显示出来误导人。
+        /// </summary>
+        public string ParamBaudRate => CurrentDevice is { BaudRate: > 0 } device
+                                       && !string.IsNullOrWhiteSpace(CurrentDevice.SerialPortName)
+            ? device.BaudRate.ToString() : "未使用";
+
+        /// <summary>
+        /// 刷新协议与连接参数。
+        /// 作用：按当前选中的品牌找出对应设备，识别协议并填充参数。
+        /// 目的：把「配置表里怎么写的」到「界面显示什么」这段映射收在一处，
+        ///      选中项一变就重算；否则这段判断会散落在多个 Setter 里，容易不同步。
+        /// </summary>
+        private void RefreshProtocolPanel()
+        {
+            CurrentDevice = null;
+
+            if (!IsPlcSelected || SelectedItem?.Brand is not { } brand)
+            {
+                DetectedProtocolText = IsPlcSelected ? "该品牌暂无设备配置" : "未选择 PLC 设备";
+                CurrentProtocol = null;
+                return;
+            }
+
+            // 品牌类名去掉 Plc 后缀正好是配置表里的型号写法，如 SiemensPlc → Siemens
+            string brandKey = brand.ModelType.Name.Replace("Plc", string.Empty, StringComparison.Ordinal);
+
+            List<S7Model>? matched = InitDevice.DeviceModels?
+                .Where(d => d.DeviceBrand?.Contains(brandKey, StringComparison.OrdinalIgnoreCase) == true)
+                .ToList();
+
+            if (matched is null || matched.Count == 0)
+            {
+                DetectedProtocolText = $"配置文件中没有「{brand.DisplayName}」的设备";
+                CurrentProtocol = null;
+                return;
+            }
+
+            CurrentDevice = matched[0];
+
+            CommProtocol detected = ProtocolCatalog.Detect(CurrentDevice);
+            CurrentProtocol = Protocols.FirstOrDefault(p => p.Protocol == detected);
+
+            string detectedName = ProtocolCatalog.GetDisplayName(detected);
+            DetectedProtocolText = matched.Count > 1
+                ? $"配置文件识别：{detectedName}（共 {matched.Count} 台，显示第 1 台）"
+                : $"配置文件识别：{detectedName}";
         }
 
         #endregion
