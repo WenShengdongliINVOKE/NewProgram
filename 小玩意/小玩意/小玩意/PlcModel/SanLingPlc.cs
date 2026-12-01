@@ -57,20 +57,20 @@ namespace 小玩意.PlcModel
         ///      该在后台线程何时发起应由调用方统一安排，藏在本方法里容易让界面莫名卡顿。
         /// </summary>
         /// <returns>通讯对象集合；创建失败时返回空集合</returns>
-        public List<HslPlcBase> GetPlcModels()
+        public List<IPlccommiunctionCommand> GetPlcModels()
         {
             try
             {
                 var plc = new SanLing(Ip, Port);
                 logger.Info($"三菱 PLC 通讯对象已创建：{Ip}:{Port}（需再调用 Connect() 才能读写）");
-                return new List<HslPlcBase> { plc };
+                return new List<IPlccommiunctionCommand> { plc };
             }
             catch (Exception ex)
             {
                 // 作用：创建失败时返回空集合，并把原因记进日志。
                 // 目的：单台设备失败不应影响同一产线上的其他设备继续工作。
                 logger.Error(ex, $"创建三菱 PLC 通讯对象失败：{Ip}:{Port}");
-                return new List<HslPlcBase>();
+                return new List<IPlccommiunctionCommand>();
             }
         }
     }

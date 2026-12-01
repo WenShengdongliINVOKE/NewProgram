@@ -21,11 +21,13 @@ namespace 小玩意.ViewModel
         private static readonly Logger logger = LogManager.GetCurrentClassLogger();
 
         /// <summary>
-        /// 已建立的西门子连接实例。
+        /// 已建立的 PLC 连接实例。
         /// 作用：保存连接对象，供页面切换后继续使用。
         /// 目的：S7CommViweModel 会读取这个静态列表来刷新点位，改成实例字段会导致那边拿不到数据。
+        ///      类型用接口而不是 Siemens：接三菱、松下时可以直接往同一个集合里加，
+        ///      读取方按 Address 筛出目标对象即可，不必为每个品牌再复制一份集合与查找逻辑。
         /// </summary>
-        public static List<Siemens>? _siemens = new List<Siemens>();
+        public static List<IPlccommiunctionCommand>? _siemens = new List<IPlccommiunctionCommand>();
 
         /// <summary>
         /// 配置是否已加载。
@@ -530,10 +532,12 @@ namespace 小玩意.ViewModel
 
             Task.Factory.StartNew(() =>
             {
-                _siemens ??= new List<Siemens>();
+                _siemens ??= new List<IPlccommiunctionCommand>();
 
                 // 先清掉同地址的旧实例，避免反复点击连接后列表里堆出重复连接
-                _siemens.RemoveAll(p => devices.Any(d => d.S7Address == p._address));
+                // 地址改从契约的 Address 属性取：原来读的是 Siemens 的 _address 字段，
+                // 集合换成接口之后拿不到具体类型的私有字段
+                _siemens.RemoveAll(p => devices.Any(d => d.S7Address == p.Address));
 
                 foreach (S7Model device in devices)
                 {
@@ -548,7 +552,9 @@ namespace 小玩意.ViewModel
                     }
                 }
 
-                int okCount = _siemens.Count(p => p.iSconn);
+                // 在线台数统计改读契约的 IsConnected：原来读 Siemens 的 iSconn 字段，
+                // 集合换成接口之后那个字段不可见
+                int okCount = _siemens.Count(p => p.IsConnected);
 
                 // 回到 UI 线程刷新：ObservableCollection 绑定在界面上，跨线程修改会抛异常
                 Application.Current?.Dispatcher.Invoke(() =>

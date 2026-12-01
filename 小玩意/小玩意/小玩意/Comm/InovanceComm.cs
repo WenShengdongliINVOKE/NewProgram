@@ -23,6 +23,7 @@ namespace 小玩意.Comm
         public InovanceComm(string ip, int port)
         {
             _plc = new InovanceTcpNet(ip, port);
+            Address = ip;
         }
 
         protected override string DriverName => "汇川";

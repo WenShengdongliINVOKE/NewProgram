@@ -12,20 +12,6 @@ namespace 小玩意.Comm
     /// </summary>
     public sealed class SanLing : HslPlcBase
     {
-        /// <summary>
-        /// 点位数据类型。
-        /// 作用：把配置表里的类型文字映射成枚举，读取时据此选择方法。
-        /// 目的：与西门子类的同名枚举保持一致，配置解析层可以对两个品牌用同一套写法。
-        /// </summary>
-        public enum Type
-        {
-            Bool = 0,
-            Int16 = 1,
-            Int32 = 2,
-            String = 3,
-            Real = 4
-        }
-
         private readonly MelsecMcNet _plc;
 
         /// <summary>
@@ -38,6 +24,7 @@ namespace 小玩意.Comm
         public SanLing(string address, int port)
         {
             _plc = new MelsecMcNet(address, port);
+            Address = address;
         }
 
         protected override string DriverName => "三菱";

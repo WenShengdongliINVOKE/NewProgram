@@ -1,20 +1,20 @@
 using HslCommunication;
 using NLog;
+using 小玩意.Model;
 
 namespace 小玩意.Comm
 {
     /// <summary>
-    /// 基于 HslCommunication 的 PLC 通讯基类，也是全项目唯一的 PLC 通讯契约。
-    /// 作用：把「读点位、写点位、连接检查、异常兜底」这些各品牌完全一致的部分收敛到一处，
+    /// 基于 HslCommunication 的 PLC 通讯基类。
+    /// 作用：把「读点位、写点位、批量读点位、连接检查、异常兜底」这些各品牌完全一致的部分收敛到一处，
     ///      子类只负责创建驱动对象并转发七个核心读写方法。
     /// 目的：松下、汇川、欧姆龙、Modbus 四个驱动的调用方式几乎一样，
     ///      如果每个类各写一份 ReadPlc 和四个写入方法，就会出现四份几乎相同的代码，
     ///      以后修一个 bug 要改四处，漏一处就是一个只在实际某个品牌上暴露的问题。
-    ///      原来这里还挂着一个 IPlccommiunctionCommand 接口，已删除：
-    ///      那四个方法在整个项目里没有任何一处通过接口调用，上层持有的都是 List&lt;Siemens&gt; 这类具体类型，
-    ///      留一个没人当接口用的接口只会让人误以为存在统一的多态入口。
+    ///      批量读取 GetAllPlcDataAddress 同理——各品牌只有地址字符串写法不同，
+    ///      读取过程没有任何品牌特有逻辑，所以在这里实现一次，全品牌共用。
     /// </summary>
-    public abstract class HslPlcBase : IDisposable
+    public abstract class HslPlcBase : IPlccommiunctionCommand, IDisposable
     {
         private static readonly Logger logger = LogManager.GetCurrentClassLogger();
 
@@ -31,6 +31,18 @@ namespace 小玩意.Comm
 
         /// <summary>当前是否已连接</summary>
         public bool IsConnected { get; protected set; }
+
+        /// <summary>
+        /// 设备地址（PLC 的 IP，串口设备为串口号）。
+        /// 作用：作为上层用 LINQ 筛选目标设备时的键。
+        /// 目的：各子类构造时都把地址传了进来，但原来只存在自己的私有字段里
+        ///      （例如 Siemens._address），换一个品牌就读不到；
+        ///      统一放到基类之后，任何品牌都能用同一个属性定位。
+        ///      用 protected set 而不是构造函数参数，是因为各子类的构造签名差异很大
+        ///      （西门子要 CPU 型号 + 机架槽号，欧姆龙要网络号节点号），
+        ///      在基类统一接一个地址参数反而要每个子类改构造。
+        /// </summary>
+        public string Address { get; protected set; } = string.Empty;
 
         /// <summary>建立连接</summary>
         public abstract bool Connect();
@@ -121,6 +133,55 @@ namespace 小玩意.Comm
         {
             logger.Warn($"{DriverName} 读取失败（地址 {address}）：{message}");
             return default(T)!;
+        }
+
+        /// <summary>
+        /// 批量读取点位。
+        /// 作用：按配置里的类型逐个读取，组装成「名称 / 地址 / 当前值」的列表。
+        /// 目的：点位页需要一次性刷新整张表。这一步对各品牌完全一致——
+        ///      地址字符串原样交给驱动去解析，类型分派交给 ReadPlc，
+        ///      没有任何一行代码依赖具体品牌，所以实现一次即可全品牌复用。
+        ///      原来这个方法只存在于 Siemens 类里，参数还带着 Siemens.Type，
+        ///      导致三菱、松下等品牌即使照抄一份也用不了同一个调用方。
+        /// 说明：单个点位读取失败只返回默认值并记日志，不影响其余点位，
+        ///      否则一个地址写错就会让整张表一起空掉。
+        /// </summary>
+        /// <param name="dataAddresss">点位定义：名称、类型、地址</param>
+        /// <returns>点位值列表</returns>
+        public Task<List<S7ValueModel>> GetAllPlcDataAddress(List<Tuple<string, PlcDataType, string>> dataAddresss)
+        {
+            return Task.Run(() =>
+            {
+                var result = new List<S7ValueModel>();
+
+                // 点位定义为空时直接返回空表，不必起读操作
+                if (dataAddresss is null || dataAddresss.Count == 0)
+                {
+                    logger.Debug($"{DriverName} 点位定义为空，未执行批量读取");
+                    return result;
+                }
+
+                foreach (var item in dataAddresss)
+                {
+                    string name = item.Item1;
+                    string address = item.Item3;
+
+                    // 用类型示例值触发类型分派，失败时返回默认值，不影响后续点位
+                    string value = item.Item2 switch
+                    {
+                        PlcDataType.Bool => ReadPlc(true, address).ToString(),
+                        PlcDataType.Int16 => ReadPlc((short)0, address).ToString(),
+                        PlcDataType.Int32 => ReadPlc(0, address).ToString(),
+                        PlcDataType.Real => ReadPlc(0f, address).ToString(),
+                        PlcDataType.String => ReadPlc(string.Empty, address) ?? string.Empty,
+                        _ => string.Empty
+                    };
+
+                    result.Add(new S7ValueModel { Name = name, Address = address, Value = value });
+                }
+
+                return result;
+            });
         }
 
         /// <summary>

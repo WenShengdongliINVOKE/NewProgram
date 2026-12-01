@@ -24,6 +24,7 @@ namespace 小玩意.Comm
         public PanasonicComm(string ip, int port)
         {
             _plc = new PanasonicMcNet(ip, port);
+            Address = ip;
         }
 
         protected override string DriverName => "松下";

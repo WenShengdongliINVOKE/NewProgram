@@ -29,6 +29,7 @@ namespace 小玩意.Comm
         public OmronComm(string ip, int port, byte networkNo = 0, byte nodeNo = 1)
         {
             _plc = new OmronFinsNet(ip, port);
+            Address = ip;
         }
 
         protected override string DriverName => "欧姆龙";

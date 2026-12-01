@@ -1,7 +1,6 @@
 ﻿using HslCommunication;
 using HslCommunication.Profinet.Siemens;
 using S7.Net;
-using 小玩意.Model;
 
 namespace 小玩意.Comm
 {
@@ -16,16 +15,6 @@ namespace 小玩意.Comm
     /// </summary>
     public sealed class Siemens : HslPlcBase
     {
-        /// <summary>点位数据类型，与三菱类的同名枚举保持一致</summary>
-        public enum Type
-        {
-            Bool = 0,
-            Int16 = 1,
-            Int32 = 2,
-            String = 3,
-            Real = 4
-        }
-
         private readonly SiemensS7Net _plc;
 
         /// <summary>
@@ -38,9 +27,6 @@ namespace 小玩意.Comm
 
         /// <summary>CPU 型号，保留供调用方读取</summary>
         public CpuType _cpuType;
-
-        /// <summary>PLC 地址，保留供调用方读取（按地址匹配连接实例时要用）</summary>
-        public string _address;
 
         /// <summary>机架号</summary>
         public short _rack;
@@ -62,9 +48,12 @@ namespace 小玩意.Comm
         public Siemens(CpuType cpuType, string address, short rack, short slot)
         {
             _cpuType = cpuType;
-            _address = address;
             _rack = rack;
             _slot = slot;
+
+            // 地址存到基类属性上：上层用 LINQ 按地址找设备时读的是 Address，
+            // 各品牌的字段名不一样，只有提到基类才能统一筛选
+            Address = address;
 
             _plc = new SiemensS7Net(ToPlcsSeries(cpuType), address)
             {
@@ -123,44 +112,6 @@ namespace 小玩意.Comm
         protected override OperateResult WriteInt32Core(string address, int value) => _plc.Write(address, value);
 
         protected override OperateResult WriteStringCore(string address, string value) => _plc.Write(address, value);
-
-        /// <summary>
-        /// 批量读取点位。
-        /// 作用：按配置里的类型逐个读取，组装成「名称 / 地址 / 当前值」的列表。
-        /// 目的：点位页需要一次性刷新整张表。原实现只把 Bool 类型加进了返回列表，
-        ///      其余类型读到了却丢弃（相关代码被注释掉），界面上因此永远只有布尔量；
-        ///      这里补齐全部类型的组装。
-        /// </summary>
-        /// <param name="dataAddresss">点位定义：名称、类型、地址</param>
-        /// <returns>点位值与地址的列表</returns>
-        public Task<List<S7ValueModel>> GetAllPlcDataAddress(List<Tuple<string, Siemens.Type, string>> dataAddresss)
-        {
-            return Task.Run(() =>
-            {
-                var result = new List<S7ValueModel>();
-
-                foreach (var item in dataAddresss)
-                {
-                    string name = item.Item1;
-                    string address = item.Item3;
-
-                    // 用类型示例值触发基类的类型分派，失败时返回默认值，不影响后续点位
-                    string value = item.Item2 switch
-                    {
-                        Type.Bool => ReadPlc(true, address).ToString(),
-                        Type.Int16 => ReadPlc((short)0, address).ToString(),
-                        Type.Int32 => ReadPlc(0, address).ToString(),
-                        Type.Real => ReadPlc(0f, address).ToString(),
-                        Type.String => ReadPlc(string.Empty, address) ?? string.Empty,
-                        _ => string.Empty
-                    };
-
-                    result.Add(new S7ValueModel { Name = name, Address = address, Value = value });
-                }
-
-                return result;
-            });
-        }
 
         /// <summary>
         /// 释放驱动对象。

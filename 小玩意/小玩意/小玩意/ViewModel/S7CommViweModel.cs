@@ -68,14 +68,17 @@ namespace 小玩意.ViewModel
         /// </summary>
         public List<S7Model>? S7Models = new List<S7Model>();
         /// <summary>
-        /// 西门子PLC通讯类集合 这里会根据S7Models的数量 实例化多少个Siemens对象
+        /// PLC 通讯对象集合。
+        /// 作用：按配置里的设备数量实例化通讯对象，供点位读取按地址查找。
+        /// 目的：类型用接口而不是具体的 Siemens——这样接三菱、松下时
+        ///      不必再复制一份同样的集合和查找逻辑，LINQ 按 Address 筛出来就能直接调同一套方法。
         /// </summary>
-        public List<Siemens>? _siemens = new List<Siemens>();
+        public List<IPlccommiunctionCommand>? _siemens = new List<IPlccommiunctionCommand>();
 
         /// <summary>
         /// 这里是一个二维集合 外层List代表PLC设备数量 内层List代表每个PLC设备下的所有的地址的 名称  数据类型 地址 当前值
         /// </summary>
-        List<List<Tuple<string, Siemens.Type, string>>> ValuePairs = new List<List<Tuple<string, Siemens.Type, string>>>();
+        List<List<Tuple<string, PlcDataType, string>>> ValuePairs = new List<List<Tuple<string, PlcDataType, string>>>();
         /// <summary>
         /// 当前选中PLC的索引值
         /// </summary>
@@ -133,7 +136,9 @@ namespace 小玩意.ViewModel
                {
                    foreach (var item in InitDevice.DeviceModels!)
                    {
-                       _siemens.Add(new Siemens(item.CpuType, item.S7Address, item.S7Rack, item.S7Slot) { _cpuType = item.CpuType, _address = item.S7Address, _rack = item.S7Rack, _slot = item.S7Slot });
+                       // 构造函数已经把这些参数全部赋过值，原来的对象初始化器是在重复赋值；
+                       // 其中 _address 已改为基类的 Address 属性，初始化器里不能再写。
+                       _siemens.Add(new Siemens(item.CpuType, item.S7Address, item.S7Rack, item.S7Slot));
                    }
 
                }
@@ -180,41 +185,66 @@ namespace 小玩意.ViewModel
                 {
                    
                     //根据当前选择的PLC对象去找它的实例 找到此实例之后 调用它自己的 GetAllPlcDataAddress 方法
-                 
-                    if (ValuePairs.Any() && ConnectDeviceViweModel._siemens.Any())
+
+                    // 作用：加上 SelectedSide 判空。
+                    // 目的：设备清单为空时 SelectedSide 是 null，下一行取 .S7Address 会抛空引用，
+                    //      异常被外层 catch 吞掉，表现为每 300ms 刷一条错误日志、界面毫无反应。
+                    if (SelectedSide is not null
+                        && ValuePairs.Any()
+                        && ConnectDeviceViweModel._siemens?.Any() == true)
                     {
-                        var ReadAllPlc = await ConnectDeviceViweModel._siemens.FirstOrDefault(o => o._address == SelectedSide.S7Address).GetAllPlcDataAddress(ValuePairs.FirstOrDefault(o => o.All(o => o.Item1 == SelectedSide.S7Address)));
-                       
-                        if ((Tmp) || Tmpnums != SelectedSide.S7Address)
+                        // 作用：按地址从接口集合里筛出当前设备对应的通讯实例。
+                        // 目的：集合类型已经是 IPlccommiunctionCommand，用 Address 属性筛选即可，
+                        //      不必再把对象转回 Siemens 去读私有字段——这正是这层契约存在的意义。
+                        IPlccommiunctionCommand? target = ConnectDeviceViweModel._siemens
+                            .FirstOrDefault(o => o.Address == SelectedSide.S7Address);
+
+                        if (target is null)
                         {
-                            Tmp = false;
-                            Tmpnums = SelectedSide.S7Address;
+                            // FirstOrDefault 找不到时返回 null，原来直接在上面调方法会抛空引用，
+                            // 而异常被外层 catch 吞掉只记一条日志，现场只能看到"点位不刷新"。
+                            logger.Warn($"没有找到地址为 {SelectedSide.S7Address} 的通讯对象，本轮跳过读取");
+                        }
+                        else
+                        {
+                            // 找不到该设备的点位定义时传空表，基类会直接返回空列表，不会抛空引用
+                            List<Tuple<string, PlcDataType, string>> pairs = ValuePairs
+                                .FirstOrDefault(o => o.All(o => o.Item1 == SelectedSide.S7Address))
+                                ?? new List<Tuple<string, PlcDataType, string>>();
+
+                            var ReadAllPlc = await target.GetAllPlcDataAddress(pairs);
+
+                            if ((Tmp) || Tmpnums != SelectedSide.S7Address)
+                            {
+                                Tmp = false;
+                                Tmpnums = SelectedSide.S7Address;
+                                //异步切换UI线程防止出现跨线程异常
+                                Application.Current.Dispatcher.Invoke(() =>
+                                {
+                                    if (MyDataValue.Any())
+                                    {
+                                        MyDataValue.Clear();
+                                    }
+
+                                    foreach (var item in ReadAllPlc)
+                                    {
+                                        MyDataValue.Add(new S7ValueModel() { Address = item.Address, Name = item.Name, Value = item.Value });
+                                    }
+                                });
+                            }
+
                             //异步切换UI线程防止出现跨线程异常
                             Application.Current.Dispatcher.Invoke(() =>
                             {
-                                if (MyDataValue.Any())
+                                //每次读取PLC数据后 更新界面数据
+                                foreach (var ReadAllPlcValue in MyDataValue)
                                 {
-                                    MyDataValue.Clear();
-                                }
-
-                                foreach (var item in ReadAllPlc)
-                                {
-                                    MyDataValue.Add(new S7ValueModel() { Address = item.Address, Name = item.Name, Value = item.Value });
+                                    ReadAllPlcValue.Name = ReadAllPlcValue.Name;
+                                    ReadAllPlcValue.Address = ReadAllPlcValue.Address;
+                                    ReadAllPlcValue.Value = ReadAllPlcValue.Value;
                                 }
                             });
                         }
-
-                        //异步切换UI线程防止出现跨线程异常
-                        Application.Current.Dispatcher.Invoke(() =>
-                        {
-                            //每次读取PLC数据后 更新界面数据
-                            foreach (var ReadAllPlcValue in MyDataValue)
-                            {
-                                ReadAllPlcValue.Name = ReadAllPlcValue.Name;
-                                ReadAllPlcValue.Address = ReadAllPlcValue.Address;
-                                ReadAllPlcValue.Value = ReadAllPlcValue.Value;
-                            }
-                        });
                     }
                 }
                 catch (Exception ex)

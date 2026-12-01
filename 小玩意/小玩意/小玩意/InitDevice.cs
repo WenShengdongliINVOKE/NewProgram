@@ -25,7 +25,7 @@ namespace 小玩意
         /// <summary>
         /// 所有西门子PLC数据点信息
         /// </summary>
-        public static List<List<Tuple<string, Siemens.Type, string>>>? SiemensValuePairs= new List<List<Tuple<string, Siemens.Type, string>>>();
+        public static List<List<Tuple<string, PlcDataType, string>>>? SiemensValuePairs= new List<List<Tuple<string, PlcDataType, string>>>();
         /// <summary>
         /// 所有ABB机器人数据点信息
         /// </summary>
@@ -34,7 +34,7 @@ namespace 小玩意
         /// <summary>
         /// 所有三菱PLC数据点信息
         /// </summary>
-        public static List<List<Tuple<string, SanLing.Type, string>>>? SanLingValuePairs = new List<List<Tuple<string, SanLing.Type, string>>>();
+        public static List<List<Tuple<string, PlcDataType, string>>>? SanLingValuePairs = new List<List<Tuple<string, PlcDataType, string>>>();
         /// <summary>
         /// 初始化所有配置信息
         /// </summary>
@@ -77,11 +77,11 @@ namespace 小玩意
                 {
                     if (item.Item5.Contains("Siemens"))
                     {
-                        SiemensValuePairs.Add(new List<Tuple<string, Siemens.Type, string>>() { new Tuple<string, Siemens.Type, string>(item.Item1, GetSiemensDataType(item.Item2), item.Item3) });
+                        SiemensValuePairs.Add(new List<Tuple<string, PlcDataType, string>>() { new Tuple<string, PlcDataType, string>(item.Item1, GetPlcDataType(item.Item2), item.Item3) });
                     }
                     else if (item.Item5.Contains("SanLing"))
                     {
-                        SanLingValuePairs.Add(new List<Tuple<string, SanLing.Type, string>>() { new Tuple<string, SanLing.Type, string>(item.Item1, GetSanLingDataType(item.Item2), item.Item3) });
+                        SanLingValuePairs.Add(new List<Tuple<string, PlcDataType, string>>() { new Tuple<string, PlcDataType, string>(item.Item1, GetPlcDataType(item.Item2), item.Item3) });
 
                     }
                 }
@@ -129,34 +129,22 @@ namespace 小玩意
         //}
 
         /// <summary>
-        /// 获取数据类型
+        /// 获取点位数据类型。
+        /// 作用：把配置表里的类型文字映射成通用枚举 PlcDataType。
+        /// 目的：原来这里有两份完全一样的方法（GetSiemensDataType / GetSanLingDataType），
+        ///      返回的却是各自品牌类里定义的嵌套枚举，内容一模一样却互不通用，
+        ///      导致批量读取方法只能绑在某一个品牌上。类型提到通讯层之后，一份映射服务所有品牌。
         /// </summary>
-        /// <param name="str"></param>
-        /// <returns></returns>
-        /// <exception cref="ArgumentException"></exception>
-        private static Siemens.Type GetSiemensDataType(ReadOnlySpan<char> str) => str switch
+        /// <param name="str">配置表里的类型文字，如 Bool / Int16</param>
+        /// <returns>对应的通用数据类型</returns>
+        /// <exception cref="ArgumentException">遇到未定义的类型文字时抛出</exception>
+        private static PlcDataType GetPlcDataType(ReadOnlySpan<char> str) => str switch
         {
-            var s when s.Equals("Bool", StringComparison.OrdinalIgnoreCase) => Siemens.Type.Bool,
-            var s when s.Equals("Int16", StringComparison.OrdinalIgnoreCase) => Siemens.Type.Int16,
-            var s when s.Equals("Int32", StringComparison.OrdinalIgnoreCase) => Siemens.Type.Int32,
-            var s when s.Equals("String", StringComparison.OrdinalIgnoreCase) => Siemens.Type.String,
-            var s when s.Equals("Real", StringComparison.OrdinalIgnoreCase) => Siemens.Type.Real,
-            _ => throw new ArgumentException($"不支持的数据类型: {str.ToString()}")
-        };
-
-        /// <summary>
-        /// 获取数据类型
-        /// </summary>
-        /// <param name="str"></param>
-        /// <returns></returns>
-        /// <exception cref="ArgumentException"></exception>
-        private static SanLing.Type GetSanLingDataType(ReadOnlySpan<char> str) => str switch
-        {
-            var s when s.Equals("Bool", StringComparison.OrdinalIgnoreCase) => SanLing.Type.Bool,
-            var s when s.Equals("Int16", StringComparison.OrdinalIgnoreCase) => SanLing.Type.Int16,
-            var s when s.Equals("Int32", StringComparison.OrdinalIgnoreCase) => SanLing.Type.Int32,
-            var s when s.Equals("String", StringComparison.OrdinalIgnoreCase) => SanLing.Type.String,
-            var s when s.Equals("Real", StringComparison.OrdinalIgnoreCase) => SanLing.Type.Real,
+            var s when s.Equals("Bool", StringComparison.OrdinalIgnoreCase) => PlcDataType.Bool,
+            var s when s.Equals("Int16", StringComparison.OrdinalIgnoreCase) => PlcDataType.Int16,
+            var s when s.Equals("Int32", StringComparison.OrdinalIgnoreCase) => PlcDataType.Int32,
+            var s when s.Equals("String", StringComparison.OrdinalIgnoreCase) => PlcDataType.String,
+            var s when s.Equals("Real", StringComparison.OrdinalIgnoreCase) => PlcDataType.Real,
             _ => throw new ArgumentException($"不支持的数据类型: {str.ToString()}")
         };
 

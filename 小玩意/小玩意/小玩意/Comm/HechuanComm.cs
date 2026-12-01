@@ -25,6 +25,7 @@ namespace 小玩意.Comm
         public HechuanComm(string ip, int port, byte station = 1)
         {
             _plc = new ModbusTcpNet(ip, port, station);
+            Address = ip;
         }
 
         protected override string DriverName => "禾川";

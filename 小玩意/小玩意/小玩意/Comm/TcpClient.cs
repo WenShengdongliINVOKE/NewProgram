@@ -1,6 +1,7 @@
 ﻿using NLog;
 using System.Net.Sockets;
 using System.Text;
+using 小玩意.Model;
 using 小玩意.ViewModel;
 
 namespace 小玩意.Comm
@@ -14,12 +15,34 @@ namespace 小玩意.Comm
     ///      注意：本类不继承 HslPlcBase——它没有寄存器地址的概念，HslCommunication 里也没有对应的点位驱动，
     ///      硬套继承会丢掉自己的分包逻辑，反而要把已经跑通的收发流程重写一遍。
     /// </summary>
-    public class TcpClient : IDisposable
+    public class TcpClient : IDisposable, IPlccommiunctionCommand
     {
         private static readonly Logger logger = LogManager.GetCurrentClassLogger();
         private readonly System.Net.Sockets.TcpClient _client = new();
         private NetworkStream? _stream;
         private bool _isConnected;
+
+        /// <summary>最近一次连接使用的服务端地址，供 Connect() 重连时复用</summary>
+        private string _host = string.Empty;
+
+        /// <summary>最近一次连接使用的服务端端口，供 Connect() 重连时复用</summary>
+        private int _port;
+
+        /// <summary>
+        /// 设备地址。
+        /// 作用：契约要求提供地址，用于上层按地址筛选对象。
+        /// 目的：TCP 设备没有寄存器地址，这里用「IP:端口」表达它在网络上的位置，
+        ///      与 PLC 用 IP 作地址的语义保持一致，上层不必区分设备类型。
+        /// </summary>
+        public string Address => string.IsNullOrEmpty(_host) ? string.Empty : $"{_host}:{_port}";
+
+        /// <summary>
+        /// 当前是否已连接。
+        /// 作用：把内部状态字段以只读方式暴露给契约。
+        /// 目的：内部用私有字段控制收发循环，对外只允许读，
+        ///      避免调用方擅自改状态导致循环判断与实际连接不一致。
+        /// </summary>
+        public bool IsConnected => _isConnected;
 
         /// <summary>
         /// 最近一次收到的完整报文。
@@ -58,6 +81,10 @@ namespace 小玩意.Comm
         /// <returns></returns>
         public async Task ConnectAsync(string host, int port, int timeout = 5000)
         {
+            // 记住本次连接参数：契约里的 Connect() 无参，重连时要用这里存下的地址端口
+            _host = host;
+            _port = port;
+
             var connectTask = _client.ConnectAsync(host, port);
             var timeoutTask = Task.Delay(timeout);
 
@@ -147,6 +174,52 @@ namespace 小玩意.Comm
         #endregion
 
         #region 统一的读写入口（TCP 版）
+
+        /// <summary>
+        /// 建立连接。
+        /// 作用：用上一次 ConnectAsync 记下的地址端口重新连接。
+        /// 目的：契约要求提供无参的同步 Connect，而本类的连接是异步且必须带地址端口的。
+        ///      这里把异步连接整个丢到线程池执行，避免在界面线程上等待时
+        ///      await 续体要回 UI 线程、UI 线程又在等它，形成死锁。
+        /// </summary>
+        /// <returns>连接是否成功</returns>
+        public bool Connect()
+        {
+            if (string.IsNullOrEmpty(_host))
+            {
+                logger.Warn("TCP 尚未指定服务端地址，无法连接；请先调用 ConnectAsync(host, port)");
+                return false;
+            }
+
+            try
+            {
+                Task.Run(() => ConnectAsync(_host, _port)).GetAwaiter().GetResult();
+                return _isConnected;
+            }
+            catch (Exception ex)
+            {
+                // 作用：把连接异常收口成 false。
+                // 目的：契约签名返回 bool，异常抛给调用方会让上层每条调度分支都得写 try-catch。
+                logger.Error(ex, $"TCP 连接 {_host}:{_port} 异常");
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// 批量读取点位。
+        /// 作用：按接口要求返回点位列表，本类固定返回空表。
+        /// 目的：TCP 文本协议没有「按地址轮询」的语义——数据是服务端主动推送的流，
+        ///      不存在"读某个寄存器"这个动作，所以无法把地址映射成数据。
+        ///      返回空表而不是抛异常，是为了让调度方用同一套循环处理所有通讯对象时，
+        ///      不会因为混入一台 TCP 设备就整段逻辑崩掉；真正的数据通过 MessageReceived 事件获取。
+        /// </summary>
+        /// <param name="dataAddresss">点位定义，本类不使用</param>
+        /// <returns>固定为空列表</returns>
+        public Task<List<S7ValueModel>> GetAllPlcDataAddress(List<Tuple<string, PlcDataType, string>> dataAddresss)
+        {
+            logger.Warn("TCP 文本协议不支持按地址批量读取点位，请改用 MessageReceived 事件获取推送数据");
+            return Task.FromResult(new List<S7ValueModel>());
+        }
 
         /// <summary>
         /// 写入 32 位整数。

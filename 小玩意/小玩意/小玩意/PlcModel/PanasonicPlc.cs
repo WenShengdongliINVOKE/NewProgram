@@ -54,23 +54,23 @@ namespace 小玩意.PlcModel
         /// <summary>
         /// 获取本品牌的通讯对象。
         /// 作用：把连接参数转成上层可以直接使用的通讯对象集合。
-        /// 目的：上层只需要「拿到一串 HslPlcBase 去轮询」，
+        /// 目的：上层只需要「拿到一串 IPlccommiunctionCommand 去轮询」，
         ///      不必知道底下是松下的 MEWTOCOL 还是别的什么协议。
         /// </summary>
         /// <returns>通讯对象集合；当前版本返回空集合</returns>
-        public List<HslPlcBase> GetPlcModels()
+        public List<IPlccommiunctionCommand> GetPlcModels()
         {
             try
             {
                 var plc = new PanasonicComm(Ip, Port);
                 logger.Info($"松下 PLC 通讯对象已创建：{Ip}:{Port}（站号 {Station}）");
-                return new List<HslPlcBase> { plc };
+                return new List<IPlccommiunctionCommand> { plc };
             }
             catch (Exception ex)
             {
                 // 单台设备初始化失败不该影响其他品牌、其他设备继续工作
                 logger.Error(ex, $"创建松下 PLC 通讯对象失败：{Ip}:{Port}");
-                return new List<HslPlcBase>();
+                return new List<IPlccommiunctionCommand>();
             }
         }
     }

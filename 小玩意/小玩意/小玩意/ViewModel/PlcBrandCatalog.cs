@@ -78,25 +78,24 @@ namespace 小玩意.ViewModel
 
         /// <summary>
         /// 所有通讯实现类，只反射一次。
-        /// 作用：缓存 HslPlcBase 的子类列表。
+        /// 作用：缓存 IPlccommiunctionCommand 的实现类型列表。
         /// 目的：每个品牌都要判断「有没有通讯实现」，逐个反射扫描程序集会明显拖慢页面首次打开。
-        ///      这里以 HslPlcBase 为判断依据，是因为它是全项目唯一的 PLC 通讯契约；
-        ///      原来判断的独立接口已经删除，判断结果完全一致（TcpClient 虽然也算通讯实现，
-        ///      但它不属于任何品牌，名称匹配不到任何前缀，本来就不会影响徽标）。
+        ///      以契约接口为判断依据，意味着任何实现该接口的通讯类（包括不走 HslCommunication 的 TcpClient）
+        ///      都能被识别到；实际匹配时还要看类名前缀是否对得上品牌，所以不会误算。
         /// </summary>
         private static readonly Lazy<Type[]> CommandTypes = new(() =>
         {
             try
             {
-                return typeof(HslPlcBase).Assembly.GetTypes()
-                    .Where(t => !t.IsAbstract && typeof(HslPlcBase).IsAssignableFrom(t))
+                return typeof(IPlccommiunctionCommand).Assembly.GetTypes()
+                    .Where(t => !t.IsInterface && !t.IsAbstract && typeof(IPlccommiunctionCommand).IsAssignableFrom(t))
                     .ToArray();
             }
             catch (ReflectionTypeLoadException ex)
             {
                 logger.Warn(ex, "扫描通讯实现类时部分类型加载失败，已忽略失败项");
                 return ex.Types.Where(t => t is not null).Cast<Type>()
-                    .Where(t => !t.IsAbstract && typeof(HslPlcBase).IsAssignableFrom(t))
+                    .Where(t => !t.IsInterface && !t.IsAbstract && typeof(IPlccommiunctionCommand).IsAssignableFrom(t))
                     .ToArray();
             }
         });

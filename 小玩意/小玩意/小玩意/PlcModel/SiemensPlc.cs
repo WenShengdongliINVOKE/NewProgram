@@ -66,13 +66,13 @@ namespace 小玩意.PlcModel
         ///      不要直接写在界面按钮的 Click 里，否则界面会假死到超时。
         /// </summary>
         /// <returns>通讯对象集合；创建失败时返回空集合</returns>
-        public List<HslPlcBase> GetPlcModels()
+        public List<IPlccommiunctionCommand> GetPlcModels()
         {
             try
             {
                 var plc = new Siemens(CpuType, Ip, Rack, Slot);
                 logger.Info($"西门子 PLC 通讯对象已创建：{Ip}（{CpuType}，机架 {Rack}，槽 {Slot}）");
-                return new List<HslPlcBase> { plc };
+                return new List<IPlccommiunctionCommand> { plc };
             }
             catch (Exception ex)
             {
@@ -80,7 +80,7 @@ namespace 小玩意.PlcModel
                 // 目的：一台设备初始化失败不该让整个设备列表崩掉——
                 //      同一条产线上还有别的品牌、别的设备要照常工作。
                 logger.Error(ex, $"创建西门子 PLC 通讯对象失败：{Ip}");
-                return new List<HslPlcBase>();
+                return new List<IPlccommiunctionCommand>();
             }
         }
     }
