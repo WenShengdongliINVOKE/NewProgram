@@ -9,8 +9,10 @@ namespace 小玩意.Model
     /// 目的：类名沿用 S7Model 是历史原因，实际已不局限于西门子——
     ///      三菱、Modbus 等设备也走这个模型，所以下面的字段都按「通用连接参数」命名。
     /// </summary>
-    public class S7Model
+    public class S7Model : INotifyPropertyChanged
     {
+        /// <summary>属性变更通知，供界面绑定刷新</summary>
+        public event PropertyChangedEventHandler? PropertyChanged;
         /// <summary>
         /// CPU 型号，默认 1200 系列。
         /// 作用：西门子建连时需要它来选握手参数。
@@ -78,6 +80,37 @@ namespace 小玩意.Model
         ///      留空或其他值一律按 FALSE 处理——宁可不连，也不要在现场无谓地等超时。
         /// </summary>
         public bool AutoConnect { get; set; }
+
+        private bool _isConnected;
+
+        /// <summary>
+        /// 当前是否已与该设备建立连接（运行时状态，不来自配置文件）。
+        /// 作用：让设备列表能逐台显示「已连接 / 未连接」。
+        /// 目的：连接改成后台自动发起之后，界面上没有手动连接按钮可按，
+        ///      如果只看底部一个总台数，操作员无法判断到底哪一台没连上；
+        ///      现场排查时"六台里有一台掉线"和"全部掉线"需要完全不同的处置。
+        /// 说明：这是运行时状态，配置文件里没有这一列，写回时也会被排除
+        ///      （见 Browsable(false)，InitDevice.Serialize 会跳过不可浏览的属性）。
+        /// </summary>
+        [Browsable(false)]
+        public bool IsConnected
+        {
+            get => _isConnected;
+            set
+            {
+                if (_isConnected == value) return;
+                _isConnected = value;
+
+                // 两个属性一起通知：界面既显示状态文字，也用 IsConnected 决定状态点的颜色，
+                // 只通知其中一个会出现"点变绿了但文字还写着未连接"的错位
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsConnected)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(StateText)));
+            }
+        }
+
+        /// <summary>连接状态的显示文字，供设备列表直接绑定</summary>
+        [Browsable(false)]
+        public string StateText => IsConnected ? "已连接" : "未连接";
 
         public S7Model()
         {

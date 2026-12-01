@@ -166,6 +166,27 @@ namespace 小玩意.ViewModel
             SelectedSide = MyDevice.FirstOrDefault();
         }
 
+        /// <summary>
+        /// 把通讯对象的在线状态回写到设备条目上。
+        /// 作用：逐台按地址比对，更新 S7Model.IsConnected，由它通知界面刷新状态点与文字。
+        /// 目的：连接由后台自动完成，界面必须能逐台看到结果——只看底部的总台数，
+        ///      没法判断具体是哪一台没连上，而"六台掉一台"和"全部掉线"的处置方式完全不同。
+        /// 说明：先把两个集合都取成快照再遍历。自动连接是在并行线程里往通讯对象集合写入的，
+        ///      设备集合也可能在切品牌时被整体替换，直接遍历有概率撞上"集合已被修改"异常。
+        /// </summary>
+        private void RefreshConnectionStates()
+        {
+            IPlccommiunctionCommand[] commands = ConnectDeviceViweModel._siemens?.ToArray()
+                ?? Array.Empty<IPlccommiunctionCommand>();
+
+            S7Model[] devices = MyDevice?.ToArray() ?? Array.Empty<S7Model>();
+
+            foreach (S7Model device in devices)
+            {
+                device.IsConnected = commands.Any(o => o.Address == device.S7Address && o.IsConnected);
+            }
+        }
+
 
         /// <summary>
         /// 与PLC建立通讯
@@ -224,7 +245,12 @@ namespace 小玩意.ViewModel
             {
                 try
                 {
-                   
+                    // 作用：每轮同步一次各设备的在线状态。
+                    // 目的：连接是由后台自动发起的，结果什么时候出来不确定；
+                    //      不主动回写的话，设备列表上的状态点会永远停在初始的「未连接」，
+                    //      操作员没法判断到底连上了没有。
+                    RefreshConnectionStates();
+
                     // 作用：按当前选中设备取点位定义并刷新界面。
                     // 目的：原来这里要求「必须已有通讯对象」才进入，没连过的设备连点位的名称和地址
                     //      都看不到，界面一片空白；现在未连接时也先把点位定义列出来，
@@ -274,6 +300,14 @@ namespace 小玩意.ViewModel
                                     MyDataValue.Add(item);
                                 }
                             });
+                        }
+                        else if (MyDataValue.Count > 0)
+                        {
+                            // 作用：切到没有配置点位的设备时，清掉上一台留下的内容。
+                            // 目的：点位表是跟着「当前选中设备」走的；不清空的话会残留上一台的变量，
+                            //      而设备名已经换成了新的一台，看起来就像这台设备真有这些点位。
+                            //      只在表非空时清，避免每轮循环都触发一次集合变更、界面一直闪。
+                            Application.Current.Dispatcher.Invoke(() => MyDataValue.Clear());
                         }
                     }
                 }

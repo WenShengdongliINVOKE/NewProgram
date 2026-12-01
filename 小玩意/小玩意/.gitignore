@@ -42,3 +42,6 @@ nlog-*.txt
 Thumbs.db
 Desktop.ini
 .DS_Store
+
+# Excel 打开文件时生成的临时锁文件（~$ 开头），不是真正的数据文件
+~$*

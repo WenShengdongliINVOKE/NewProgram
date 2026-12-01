@@ -179,13 +179,16 @@
 
                 <Grid Margin="10,0,10,6">
                     <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="1.3*"/>
+                        <ColumnDefinition Width="1.1*"/>
                         <ColumnDefinition Width="1.4*"/>
-                        <ColumnDefinition Width="1.2*"/>
-                        <ColumnDefinition Width="1.6*"/>
+                        <ColumnDefinition Width="1*"/>
                     </Grid.ColumnDefinitions>
                     <TextBlock Text="设备名称" Style="{StaticResource DetailColumnHeaderStyle}"/>
                     <TextBlock Grid.Column="1" Text="型号" Style="{StaticResource DetailColumnHeaderStyle}"/>
                     <TextBlock Grid.Column="2" Text="IP 地址" Style="{StaticResource DetailColumnHeaderStyle}"/>
+                    <TextBlock Grid.Column="3" Text="状态" Style="{StaticResource DetailColumnHeaderStyle}"
+                               HorizontalAlignment="Right"/>
                 </Grid>
 
                 <!--
@@ -206,13 +209,38 @@
                         <DataTemplate>
                             <Grid>
                                 <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="1.3*"/>
+                                    <ColumnDefinition Width="1.1*"/>
                                     <ColumnDefinition Width="1.4*"/>
-                                    <ColumnDefinition Width="1.2*"/>
-                                    <ColumnDefinition Width="1.6*"/>
+                                    <ColumnDefinition Width="1*"/>
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Text="{Binding DeviceName}" Style="{StaticResource DetailCellStyle}"/>
                                 <TextBlock Grid.Column="1" Text="{Binding DeviceBrand}" Style="{StaticResource DetailCellStyle}"/>
                                 <TextBlock Grid.Column="2" Text="{Binding S7Address}" Style="{StaticResource DetailCellStyle}"/>
+
+                                <!--
+                                    连接状态标识。
+                                    作用：每台设备各自显示一个状态点与文字。
+                                    目的：连接已改为后台自动发起，界面上没有手动连接按钮可按；
+                                          只看底部一个总台数时，无法判断是哪一台没连上，
+                                          而"六台里掉一台"和"全部掉线"的处置方式完全不同。
+                                -->
+                                <StackPanel Grid.Column="3" Orientation="Horizontal"
+                                            HorizontalAlignment="Right" VerticalAlignment="Center">
+                                    <Ellipse Width="7" Height="7" Margin="0,0,6,0">
+                                        <Ellipse.Style>
+                                            <Style TargetType="Ellipse">
+                                                <Setter Property="Fill" Value="#FF9CA3AF"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsConnected}" Value="True">
+                                                        <Setter Property="Fill" Value="#FF16A34A"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Ellipse.Style>
+                                    </Ellipse>
+                                    <TextBlock Text="{Binding StateText}" Style="{StaticResource DetailCellStyle}"/>
+                                </StackPanel>
                             </Grid>
                         </DataTemplate>
                     </ListBox.ItemTemplate>

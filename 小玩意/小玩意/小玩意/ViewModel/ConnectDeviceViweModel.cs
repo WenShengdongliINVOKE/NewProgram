@@ -65,12 +65,34 @@ namespace 小玩意.ViewModel
             LoadConfigOnce();
             BuildNavigation();
 
-            logger.Info("连接设备页初始化完成");
-
             // 作用：页面初始化完成后立即按配置自动连接。
             // 目的：界面上的「连接选中设备」按钮已移除，改为进页面即连；
             //      只连设备表「是否连接」列为 TRUE 的设备，避免为没接线的设备白等驱动超时。
             AutoConnectAll();
+
+            // 作用：默认选中第一个 PLC 品牌。
+            // 目的：原来打开页面时没有任何选中项，详情模型为 null，
+            //      整块「PLC 详细信息」区域处于 Collapsed 状态，看到的就是一片空白，
+            //      很容易误以为点位没有加载——实际上要先点一下左侧品牌才会出现。
+            //      连接已经改为后台自动进行，这里同步选中默认品牌，进页面就能看到设备与点位。
+            SelectDefaultBrand();
+
+            logger.Info("连接设备页初始化完成");
+        }
+
+        /// <summary>
+        /// 默认选中导航里的第一个 PLC 品牌。
+        /// 作用：把右侧详情面板直接撑开，省掉用户先去左侧点一下的动作。
+        /// 目的：默认项必须落在 PLC 品牌上而不是分组节点——分组节点只会显示一句说明，
+        ///      不会创建详情模型，等于没选中。
+        /// </summary>
+        private void SelectDefaultBrand()
+        {
+            DeviceNavItem? firstPlc = NavGroups
+                .SelectMany(group => group.Children)
+                .FirstOrDefault(child => child.Kind == DeviceNavKind.Plc);
+
+            if (firstPlc is not null) SelectedItem = firstPlc;
         }
 
         #region 右侧面板的派生属性
