@@ -436,11 +436,13 @@ namespace 小玩意.ViewModel
         /// 目的：只在选中 PLC 品牌时才创建——它内部会启动常驻读取循环，
         ///      提前创建等于让它在后台空转、白占一个 PLC 连接。
         /// </summary>
-        public S7CommViweModel? PlcDetail
-        {
-            get => _plcDetail;
-            private set => SetProperty(ref _plcDetail, value);
-        }
+        /// <summary>
+        /// 承载下方 PlcDetailPanel 要显示的设备列表与实时点位。
+        /// 说明：这里刻意做成只读属性 + 手动发通知，而不是走 SetProperty。
+        ///      原因是要支持「强制刷新」——从有详情切到无详情时值都是 null，
+        ///      SetProperty 会判定为未变化而不通知，界面就会停在上一块面板上不收起。
+        /// </summary>
+        public S7CommViweModel? PlcDetail => _plcDetail;
 
         /// <summary>
         /// 当前选中项是否应当显示 PLC 详细信息面板。
@@ -452,35 +454,50 @@ namespace 小玩意.ViewModel
 
         /// <summary>
         /// 唤醒或收起 PLC 详细信息面板。
-        /// 作用：选中 PLC 品牌时创建详情模型并按品牌过滤设备；切到非 PLC 项时停掉并释放。
-        /// 目的：详情模型里有 while 常驻读取循环，必须在切走时停掉，
-        ///      否则每切换一次品牌就多一个循环，互相抢同一个 PLC 连接，读出来的值会来回跳。
+        /// 作用：每次选中 PLC 品牌都新建一个详情模型；切到非 PLC 项时停掉并清空。
+        /// 目的：原先的实现是"复用同一个实例、只切换品牌过滤条件"，但切到分组节点时
+        ///      旧实例已被 Stop()，再切回品牌会落到复用分支、用一个已经停掉的模型——
+        ///      表现就是第一次点品牌能看到参数与点位，点一下分组再点回来就全空了。
+        ///      直接重建最省心：状态全新，读取循环重新启动，不会残留上一次的选中设备与点位。
+        /// 说明：非 PLC 项（分组节点、机器人、通用通讯）确实要清空，
+        ///      否则面板会停留在上一个品牌的内容上，看起来像还选中着那个品牌。
         /// </summary>
         private void WakeUpPlcDetail()
         {
             OnPropertyChanged(nameof(CanShowPlcDetail));
 
+            // 停掉旧模型的常驻读取循环。不停的话，每点一次品牌就多一条循环，
+            // 几条循环同时读同一个 PLC，值会来回跳，CPU 也被白占。
+            _plcDetail?.Stop();
+
             if (SelectedItem is not { Kind: DeviceNavKind.Plc, Brand: { } brand })
             {
-                _plcDetail?.Stop();
-                PlcDetail = null;
+                _plcDetail = null;
+
+                // 作用：强制发一次属性变更通知。
+                // 目的：PlcDetail 走的是 SetProperty，值相等时不通知；这里字段被直接置空，
+                //      属性层察觉不到变化，界面会停在上一块面板上不收起。
+                OnPropertyChanged(nameof(PlcDetail));
                 return;
             }
 
             // 品牌类名去掉 Plc 后缀正好等于配置表里的型号写法，如 SiemensPlc → Siemens
             string brandKey = brand.ModelType.Name.Replace("Plc", string.Empty, StringComparison.Ordinal);
 
-            if (_plcDetail is null)
+            try
             {
                 _plcDetail = new S7CommViweModel(brandKey);
-                PlcDetail = _plcDetail;
+                OnPropertyChanged(nameof(PlcDetail));
             }
-            else
+            catch (Exception ex)
             {
-                // 复用同一个模型，只切换品牌过滤条件：
-                // 每换一个品牌就新建的话，会不断起新的读取循环，几个来回就把连接和 CPU 吃满
-                _plcDetail.SetBrand(brandKey);
-                PlcDetail = _plcDetail;
+                // 作用：把构造失败收口成"显示为空"。
+                // 目的：构造里要读配置、起读取循环，任何一步抛异常都会中断整个选中流程，
+                //      右侧变成没有任何提示的空白；这里至少留下日志并在状态栏说明原因。
+                logger.Error(ex, $"创建「{brand.DisplayName}」的详情模型失败");
+                _plcDetail = null;
+                OnPropertyChanged(nameof(PlcDetail));
+                ConnectionStateText = "详情面板加载失败，详见日志";
             }
         }
 

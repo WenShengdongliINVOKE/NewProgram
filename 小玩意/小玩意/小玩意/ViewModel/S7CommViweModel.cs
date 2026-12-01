@@ -117,29 +117,7 @@ namespace 小玩意.ViewModel
             MyDataValue = new ObservableCollection<S7ValueModel>();
 
             GetPlcDevice();
-            Thread.Sleep(100);
             GetSelectPLCAllData();
-        }
-
-        /// <summary>
-        /// 切换品牌过滤条件。
-        /// 作用：重新加载设备列表并重置选中项，读取循环保持运行。
-        /// 目的：在左侧导航里换一个品牌时复用同一个详情模型，而不是每换一次就新建一个——
-        ///      新建意味着再起一条常驻读取循环，几个来回就会有多条循环抢同一个 PLC 连接，
-        ///      读出来的值会来回跳，CPU 也被占满。
-        /// </summary>
-        /// <param name="brandKey">品牌关键字，为空则列出全部设备</param>
-        public void SetBrand(string? brandKey)
-        {
-            _brandKey = brandKey;
-            GetPlcDevice();
-
-            // 之前被 Stop 停掉的循环要重新拉起，否则切回该品牌后点位永远停在旧值
-            if (_stopped)
-            {
-                _stopped = false;
-                _ = GetSelectPLCAllData();
-            }
         }
         /// <summary>
         /// 获取PLC设备信息 并加载到界面
