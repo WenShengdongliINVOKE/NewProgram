@@ -4,87 +4,108 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:local="clr-namespace:小玩意"
+        xmlns:gif="http://wpfanimatedgif.codeplex.com"
         mc:Ignorable="d"
-         xmlns:gif="http://wpfanimatedgif.codeplex.com" 
-        Title="ErrorBox" Height="300" Width="450" Topmost="True" ResizeMode="NoResize">
+        Title="提示"
+        Height="340" Width="480"
+        Topmost="True"
+        ResizeMode="NoResize"
+        Background="#FFF5F5F5"
+        WindowStartupLocation="CenterScreen">
     <Window.Resources>
-       
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="Styles.xaml"/>
             </ResourceDictionary.MergedDictionaries>
-        
         </ResourceDictionary>
     </Window.Resources>
-    
+
+    <!--
+        整体配色沿用主界面的暖色体系：
+        浅灰底 + 白卡片 + 顶部渐变条，按钮复用 ModernButtonStyle1。
+        原来的写法把两个按钮用负 Margin 硬挪到位置，窗口一改尺寸就会错位，
+        这里改成标准的三段式布局（渐变条 / 内容卡片 / 按钮区），由 Grid 行高自动分配。
+    -->
     <Grid>
-       
         <Grid.RowDefinitions>
-            <RowDefinition Height="50"/>
-            <RowDefinition Height="2*"/>
-            <RowDefinition Height="1*"/>
+            <RowDefinition Height="6"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
-        <Grid.Effect>
-            <DropShadowEffect BlurRadius="8" 
-                     ShadowDepth="2"
-                     Opacity="0.3"/>
-        </Grid.Effect>
-        <Grid Grid.Row="0">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="5*" />
 
-            </Grid.ColumnDefinitions>
-            <Image x:Name="GifImage" gif:ImageBehavior.RepeatBehavior="100x"    gif:ImageBehavior.AnimatedSource="{Binding Path1}"  />
-        </Grid>
-        <Grid Grid.Column="0" Grid.Row="1" Background="White">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto"/>
-                <ColumnDefinition Width="*"/>
-            </Grid.ColumnDefinitions>
+        <!-- 顶部渐变条：与主界面导航按钮同一条暖色渐变，作为视觉标识 -->
+        <Border Grid.Row="0">
+            <Border.Background>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                    <GradientStop Color="#FFC548" Offset="0"/>
+                    <GradientStop Color="#FFF57A7A" Offset="1"/>
+                </LinearGradientBrush>
+            </Border.Background>
+        </Border>
 
-            <!-- 图标区域 -->
-            <Image x:Name="GifImage1" gif:ImageBehavior.RepeatBehavior="100x" Width="100" Margin="00" gif:ImageBehavior.AnimatedSource="{Binding Path2}"  />
-            <!--<Image x:Name="StatusIcon" 
-               Width="24" Height="24" Margin="5,3"
-               Source="C:\Users\Think book\Pictures\Saved Pictures\捕获 (2).PNG"
-               RenderTransformOrigin="0.5,0.5">
-                <Image.RenderTransform>
-                    <RotateTransform Angle="0"/>
-                </Image.RenderTransform>
-            </Image>-->
+        <!-- 内容卡片 -->
+        <Border Grid.Row="1"
+                Background="White"
+                CornerRadius="8"
+                Margin="16,16,16,0"
+                Padding="18">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
 
-            <!-- 文本区域 -->
-            <TextBlock x:Name="MessageText" Grid.Column="1"
-                   VerticalAlignment="Center" Margin="10,1,1,1"
-                    Style="{Binding AnimatedTextBlockStyle}"
-                   FontSize="14"
-                  Foreground ="{Binding Color}"   Text="{Binding ErrorText}"  TextWrapping="Wrap"/>
-        </Grid>
-        <!--<StackPanel Grid.Row="0">
-            --><!--<Image   Margin="10,10,1000 10" Width="70" Height="40">--><!--
-            <Image Width="430" Height="30" Margin="10,1,400 10" Source="{Binding Path}" >
-                --><!--<Image.Source>
-                    <BitmapImage DecodePixelWidth="100"  
-     UriSource="C:\Users\Think book\Pictures\Saved Pictures\捕获 (2).PNG" />
-                </Image.Source>--><!--
-            </Image>
-            <TextBlock Style="{StaticResource AnimatedTextBlockStyle}"/>
-        </StackPanel>-->
-        <StackPanel Grid.Row="1">
+                <!--
+                    动画区：保留原有的两张 GIF。
+                    作用：一张做主图、一张做点缀，维持原有的趣味提示风格。
+                    目的：错误弹窗在产线上出现频率不低，纯文字容易让人麻木；
+                          保留动图是为了让操作员一眼注意到。
+                -->
+                <StackPanel Grid.Column="0" Width="110" VerticalAlignment="Center">
+                    <Image gif:ImageBehavior.RepeatBehavior="100x"
+                           gif:ImageBehavior.AnimatedSource="{Binding Path1}"
+                           Height="86" Stretch="Uniform"/>
+                    <Image gif:ImageBehavior.RepeatBehavior="100x"
+                           gif:ImageBehavior.AnimatedSource="{Binding Path2}"
+                           Height="58" Stretch="Uniform" Margin="0,8,0,0"/>
+                </StackPanel>
 
-            <!--<TextBlock  Margin="30,0,0,0"  FontSize="15"  Foreground ="{Binding Color}"   Text="{Binding ErrorText}"  TextWrapping="Wrap" />-->
-            <!--<TextBlock  Margin="30,0,0,0"  FontSize="15"  Foreground ="{Binding Color}" Text="{Binding ErrorText}"   ScrollViewer.HorizontalScrollBarVisibility="Auto" />-->
-            
-        </StackPanel>
-        <StackPanel Grid.Row="2">
-            <Button  x:Name="Yes" Content="确认" Width="100" Height="30"  Click="Yes_Click" FontSize="15" Margin="0,10,300,0" Style="{StaticResource ModernButtonStyle1}" >
-              
-            </Button>
-            <Button  x:Name="No" Content="取消" Width="100" Height="30"  FontSize="15" Click="No_Click" Margin="0,-30,-300,0" Style="{StaticResource ModernButtonStyle1}" >
-               
-            </Button>
+                <!--
+                    文字区。
+                    作用：显示具体错误内容，颜色由视图模型给出（错误红 / 提示黑）。
+                    目的：错误信息可能很长（带异常堆栈），必须可滚动；
+                          原来直接塞 TextBlock，内容一多就被窗口裁掉，看不到后半段。
+                -->
+                <ScrollViewer Grid.Column="1"
+                              Margin="16,0,0,0"
+                              VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled">
+                    <TextBlock Text="{Binding ErrorText}"
+                               Foreground="{Binding Color}"
+                               FontSize="14"
+                               LineHeight="22"
+                               TextWrapping="Wrap"
+                               VerticalAlignment="Center"/>
+                </ScrollViewer>
+            </Grid>
+        </Border>
 
+        <!-- 按钮区 -->
+        <StackPanel Grid.Row="2"
+                    Orientation="Horizontal"
+                    HorizontalAlignment="Right"
+                    Margin="16,12,16,16">
+            <Button x:Name="No"
+                    Content="取消"
+                    Width="96" Height="34" FontSize="13"
+                    Margin="0,0,10,0"
+                    Click="No_Click"
+                    Style="{StaticResource ModernButtonStyle1}"/>
+            <Button x:Name="Yes"
+                    Content="确认"
+                    Width="96" Height="34" FontSize="13"
+                    Click="Yes_Click"
+                    Style="{StaticResource ModernButtonStyle1}"/>
         </StackPanel>
     </Grid>
 </Window>

@@ -47,6 +47,18 @@
   </ItemGroup>
 
   <!--
+    GIF 提示素材。
+    作用：把动画素材同步到输出目录的 GIF 子目录。
+    目的：ErrorBox 的配图按 AppContext.BaseDirectory\GIF 定位，
+          不复制的话程序发布到现场后，弹窗里只有文字、配图位置一片空白。
+          这里不加 Link，保留 GIF 子目录结构，正好对上代码里的路径。
+  -->
+  <ItemGroup>
+    <None Remove="GIF\*.gif" />
+    <None Include="GIF\*.gif" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!--
     正运动控制器的原生驱动库。
     作用：把 Zmotion 目录下的 dll 复制到输出目录。
     目的：轴控制页通过 DllImport 调用 zauxdll.dll，该 dll 必须和 exe 在同一目录；
