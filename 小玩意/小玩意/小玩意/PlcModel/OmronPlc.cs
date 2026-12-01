@@ -82,11 +82,17 @@ namespace 小玩意.PlcModel
         /// <returns>通讯对象集合；当前版本返回空集合</returns>
         public List<IPlccommiunctionCommand> GetPlcModels()
         {
-            // 现状：欧姆龙通讯类还未实现。实现时用 HslCommunication 的 OmronFinsNet，
-            // 并把 NetworkNo / NodeNo / UnitNo 依次赋给它对应的属性。
-            // 先返回空集合而不是抛异常，保证其他品牌已接线的现场不受影响。
-            logger.Warn($"欧姆龙 PLC（{Ip}:{Port}，网络 {NetworkNo}/节点 {NodeNo}/单元 {UnitNo}）的通讯类尚未实现，本次未产生通讯对象");
-            return new List<IPlccommiunctionCommand>();
+            try
+            {
+                var plc = new OmronComm(Ip, Port, NetworkNo, NodeNo);
+                logger.Info($"欧姆龙 PLC 通讯对象已创建：{Ip}:{Port}（网络 {NetworkNo}/节点 {NodeNo}/单元 {UnitNo}）");
+                return new List<IPlccommiunctionCommand> { plc };
+            }
+            catch (Exception ex)
+            {
+                logger.Error(ex, $"创建欧姆龙 PLC 通讯对象失败：{Ip}:{Port}");
+                return new List<IPlccommiunctionCommand>();
+            }
         }
     }
 }

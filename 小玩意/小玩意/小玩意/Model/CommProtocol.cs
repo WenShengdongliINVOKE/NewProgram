@@ -24,7 +24,16 @@ namespace 小玩意.Model
         MitsubishiMc = 4,
 
         /// <summary>ABB 机器人 SDK</summary>
-        AbbSdk = 5
+        AbbSdk = 5,
+
+        /// <summary>松下 MEWTOCOL / MC</summary>
+        PanasonicMc = 6,
+
+        /// <summary>汇川 AM 系列</summary>
+        InovanceAm = 7,
+
+        /// <summary>欧姆龙 FINS</summary>
+        OmronFins = 8
     }
 
     /// <summary>
@@ -61,6 +70,9 @@ namespace 小玩意.Model
         {
             new() { Protocol = CommProtocol.SiemensS7, DisplayName = "西门子 S7", Description = "西门子 PLC 专用，默认端口 102" },
             new() { Protocol = CommProtocol.MitsubishiMc, DisplayName = "三菱 MC", Description = "三菱 PLC 专用，默认端口 6000" },
+            new() { Protocol = CommProtocol.PanasonicMc, DisplayName = "松下 MEWTOCOL", Description = "松下 PLC 专用，默认端口 5007" },
+            new() { Protocol = CommProtocol.InovanceAm, DisplayName = "汇川 AM", Description = "汇川 PLC 专用，默认端口 502" },
+            new() { Protocol = CommProtocol.OmronFins, DisplayName = "欧姆龙 FINS", Description = "欧姆龙 PLC 专用，默认端口 9600" },
             new() { Protocol = CommProtocol.ModbusTcp, DisplayName = "Modbus TCP", Description = "以太网 Modbus，默认端口 502" },
             new() { Protocol = CommProtocol.ModbusRtu, DisplayName = "Modbus RTU", Description = "串口 Modbus，需要串口号与波特率" },
             new() { Protocol = CommProtocol.Tcp, DisplayName = "TCP", Description = "裸 TCP 文本收发，无协议格式" },
@@ -100,6 +112,9 @@ namespace 小玩意.Model
         {
             ["Siemens"] = new[] { CommProtocol.SiemensS7 },
             ["SanLing"] = new[] { CommProtocol.MitsubishiMc },
+            ["Panasonic"] = new[] { CommProtocol.PanasonicMc },
+            ["Inovance"] = new[] { CommProtocol.InovanceAm },
+            ["Omron"] = new[] { CommProtocol.OmronFins },
             ["ABB"] = new[] { CommProtocol.AbbSdk }
         };
 
@@ -138,6 +153,9 @@ namespace 小玩意.Model
             if (brand.Contains("Siemens", StringComparison.OrdinalIgnoreCase)) return CommProtocol.SiemensS7;
             if (brand.Contains("SanLing", StringComparison.OrdinalIgnoreCase)
                 || brand.Contains("Mitsubishi", StringComparison.OrdinalIgnoreCase)) return CommProtocol.MitsubishiMc;
+            if (brand.Contains("Panasonic", StringComparison.OrdinalIgnoreCase)) return CommProtocol.PanasonicMc;
+            if (brand.Contains("Inovance", StringComparison.OrdinalIgnoreCase)) return CommProtocol.InovanceAm;
+            if (brand.Contains("Omron", StringComparison.OrdinalIgnoreCase)) return CommProtocol.OmronFins;
             if (brand.Contains("ABB", StringComparison.OrdinalIgnoreCase)) return CommProtocol.AbbSdk;
 
             // 有串口号，或连接方式写明是串口，按 Modbus RTU 处理

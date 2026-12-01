@@ -60,12 +60,18 @@ namespace 小玩意.PlcModel
         /// <returns>通讯对象集合；当前版本返回空集合</returns>
         public List<IPlccommiunctionCommand> GetPlcModels()
         {
-            // 现状：松下的通讯实现还没独立出来，需要先把 Comm/SanLing.cs 里那段
-            // PanasonicMcNet 逻辑拆成独立的松下通讯类，这里才能产出真实对象。
-            // 先返回空集合而不是抛异常，是为了让只接了其他品牌的现场仍能正常启动，
-            // 不至于因为某个品牌没写完就整个程序起不来。
-            logger.Warn($"松下 PLC（{Ip}:{Port}，站号 {Station}）的通讯类尚未实现，本次未产生通讯对象");
-            return new List<IPlccommiunctionCommand>();
+            try
+            {
+                var plc = new PanasonicComm(Ip, Port);
+                logger.Info($"松下 PLC 通讯对象已创建：{Ip}:{Port}（站号 {Station}）");
+                return new List<IPlccommiunctionCommand> { plc };
+            }
+            catch (Exception ex)
+            {
+                // 单台设备初始化失败不该影响其他品牌、其他设备继续工作
+                logger.Error(ex, $"创建松下 PLC 通讯对象失败：{Ip}:{Port}");
+                return new List<IPlccommiunctionCommand>();
+            }
         }
     }
 }

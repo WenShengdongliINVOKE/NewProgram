@@ -56,11 +56,17 @@ namespace 小玩意.PlcModel
         /// <returns>通讯对象集合；当前版本返回空集合</returns>
         public List<IPlccommiunctionCommand> GetPlcModels()
         {
-            // 现状：禾川通讯类还未实现。实现时用通用 ModbusTcpNet，
-            // 按 Modbus 的功能码去读保持寄存器/线圈即可，不需要品牌专用驱动。
-            // 先返回空集合而不是抛异常，保证其他品牌已接线的现场不受影响。
-            logger.Warn($"禾川 PLC（{Ip}:{Port}，站号 {Station}）的通讯类尚未实现，本次未产生通讯对象");
-            return new List<IPlccommiunctionCommand>();
+            try
+            {
+                var plc = new HechuanComm(Ip, Port, Station);
+                logger.Info($"禾川 PLC 通讯对象已创建：{Ip}:{Port}（站号 {Station}）");
+                return new List<IPlccommiunctionCommand> { plc };
+            }
+            catch (Exception ex)
+            {
+                logger.Error(ex, $"创建禾川 PLC 通讯对象失败：{Ip}:{Port}");
+                return new List<IPlccommiunctionCommand>();
+            }
         }
     }
 }

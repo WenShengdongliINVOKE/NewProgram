@@ -59,11 +59,17 @@ namespace 小玩意.PlcModel
         /// <returns>通讯对象集合；当前版本返回空集合</returns>
         public List<IPlccommiunctionCommand> GetPlcModels()
         {
-            // 现状：汇川通讯类还未实现。HslCommunication 已经带了 InovanceTcpNet，
-            // 实现时直接用即可，不需要自己拼 Modbus 报文。
-            // 先返回空集合而不是抛异常，避免只接了其他品牌的现场因为这里没写完而无法启动。
-            logger.Warn($"汇川 PLC（{Ip}:{Port}，站号 {Station}）的通讯类尚未实现，本次未产生通讯对象");
-            return new List<IPlccommiunctionCommand>();
+            try
+            {
+                var plc = new InovanceComm(Ip, Port);
+                logger.Info($"汇川 PLC 通讯对象已创建：{Ip}:{Port}（站号 {Station}）");
+                return new List<IPlccommiunctionCommand> { plc };
+            }
+            catch (Exception ex)
+            {
+                logger.Error(ex, $"创建汇川 PLC 通讯对象失败：{Ip}:{Port}");
+                return new List<IPlccommiunctionCommand>();
+            }
         }
     }
 }

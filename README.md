@@ -24,8 +24,7 @@
 
 - **框架**：.NET 8（`net8.0-windows`）+ WPF
 - **MVVM**：CommunityToolkit.Mvvm
-- **PLC 通讯**：S7netplus（西门子）、HslCommunication（三菱 / 松下 / 汇川 / 欧姆龙 / Modbus）
-- **Modbus RTU**：EasyModbusTCP + 自行拼装的报文与 CRC16 校验
+- **PLC 通讯**：S7netplus（西门子）、HslCommunication（三菱 / 松下 / 汇川 / 欧姆龙 / Modbus）- **Modbus RTU**：EasyModbusTCP + 自行拼装的报文与 CRC16 校验
 - **机器视觉**：OpenCvSharp4
 - **机器人**：ABB RobotStudio SDK（`lib/` 下的三个 DLL）
 - **运动控制**：正运动 Zmotion SDK（`Zmotion/` 下的 `zauxdll.dll`、`zmotion.dll`）
@@ -134,7 +133,7 @@ dotnet build 小玩意.sln
 
 | 项 | 说明 |
 |---|---|
-| 松下 / 汇川 / 欧姆龙 / 禾川 | 品牌类已建立，但通讯实现尚未完成，`GetPlcModels()` 目前返回空集合 |
+| 欧姆龙 FINS 参数 | 当前 HslCommunication 12.5.1 未公开网络号/节点号的 setter，节点号由驱动按 IP 推导，多级网络需自行扩展 |
 | 三菱 | `SanLing.cs` 内部实际实例化的是 `PanasonicMcNet`（松下协议），接入真实三菱机型前需确认并改用 `MelsecMcNet` |
 | 配置层 | 只解析出西门子设备，其余品牌尚无独立配置来源；三菱设备被塞进 `S7Model` 且缺少端口字段 |
 | 机器人点位表 | `ReadExecl.cs` 中读取第 3 个工作表的代码被注释，`Sheet3` 恒为空 |
