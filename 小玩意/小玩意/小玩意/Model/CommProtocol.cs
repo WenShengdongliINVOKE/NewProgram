@@ -76,6 +76,50 @@ namespace 小玩意.Model
             => All.FirstOrDefault(o => o.Protocol == protocol)?.DisplayName ?? protocol.ToString();
 
         /// <summary>
+        /// 公有协议。
+        /// 作用：不属于任何一家厂商、谁都能用的通讯方式。
+        /// 目的：这些协议在筛协议时必须保留——现场经常用 Modbus 去读别家的表计、
+        ///      或者用裸 TCP 对接第三方网关，把品牌筛成只剩专属协议反而用不了。
+        /// </summary>
+        private static readonly CommProtocol[] PublicProtocols =
+        {
+            CommProtocol.ModbusTcp,
+            CommProtocol.ModbusRtu,
+            CommProtocol.Tcp
+        };
+
+        /// <summary>
+        /// 各品牌的专属协议。键是品牌类名去掉 Plc 后缀，与配置表里的型号写法一致。
+        /// 作用：标明某品牌独有、别的品牌用不上的协议。
+        /// 目的：西门子的 S7、三菱的 MC 都不可能用在对方设备上，
+        ///      列在下拉里只会让人选错；表里没有的品牌说明暂无专属协议，只保留公有协议。
+        /// 注意：松下、汇川、欧姆龙、禾川目前没有独立的协议枚举
+        ///      （现有实现里松下是借用 MC、其余走 Modbus），所以这里不登记。
+        /// </summary>
+        private static readonly Dictionary<string, CommProtocol[]> BrandProtocols = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Siemens"] = new[] { CommProtocol.SiemensS7 },
+            ["SanLing"] = new[] { CommProtocol.MitsubishiMc },
+            ["ABB"] = new[] { CommProtocol.AbbSdk }
+        };
+
+        /// <summary>
+        /// 取某品牌可用的协议清单（专属协议 + 公有协议）。
+        /// 作用：按品牌裁剪下拉框内容。
+        /// 目的：让操作员在下拉里只看到「这台设备真正可能用到」的协议。
+        ///      返回顺序沿用 All 的定义顺序，因此专属协议排在前、公有协议排在后。
+        /// </summary>
+        /// <param name="brandKey">品牌标识，如 Siemens；为空或未登记时只返回公有协议</param>
+        public static IReadOnlyList<ProtocolOption> ForBrand(string? brandKey)
+        {
+            CommProtocol[] owned = brandKey is not null && BrandProtocols.TryGetValue(brandKey, out CommProtocol[]? protocols)
+                ? protocols
+                : Array.Empty<CommProtocol>();
+
+            return All.Where(o => owned.Contains(o.Protocol) || PublicProtocols.Contains(o.Protocol)).ToList();
+        }
+
+        /// <summary>
         /// 从设备配置推断协议。
         /// 作用：按「型号 → 串口 → Modbus → 裸 TCP」的优先级判断。
         /// 目的：品牌型号是最确定的信号，优先用它；其余只能靠连接方式与串口字段推断。

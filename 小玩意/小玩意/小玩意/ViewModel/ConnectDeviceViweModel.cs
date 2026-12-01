@@ -134,13 +134,12 @@ namespace 小玩意.ViewModel
         #region 通讯协议与连接参数
 
         /// <summary>
-        /// 可选协议列表。
-        /// 作用：供界面下拉框绑定。
-        /// 目的：协议清单集中在 ProtocolCatalog 里定义，界面只负责展示，
-        ///      以后要加协议不必改 XAML。
+        /// 当前品牌可选的协议列表。
+        /// 作用：供界面下拉框绑定，内容随选中的品牌变化。
+        /// 目的：初始为空是刻意为之——没选品牌前无从判断该用哪些协议；
+        ///      选中品牌后由 ApplyProtocolFilter 填入「专属协议 + 公有协议」。
         /// </summary>
-        public ObservableCollection<ProtocolOption> Protocols { get; }
-            = new ObservableCollection<ProtocolOption>(ProtocolCatalog.All);
+        public ObservableCollection<ProtocolOption> Protocols { get; } = new();
 
         private ProtocolOption? _currentProtocol;
 
@@ -243,13 +242,16 @@ namespace 小玩意.ViewModel
 
             if (!IsPlcSelected || SelectedItem?.Brand is not { } brand)
             {
+                ApplyProtocolFilter(null);
                 DetectedProtocolText = IsPlcSelected ? "该品牌暂无设备配置" : "未选择 PLC 设备";
-                CurrentProtocol = null;
                 return;
             }
 
             // 品牌类名去掉 Plc 后缀正好是配置表里的型号写法，如 SiemensPlc → Siemens
             string brandKey = brand.ModelType.Name.Replace("Plc", string.Empty, StringComparison.Ordinal);
+
+            // 先把下拉收窄到本品牌：专属协议在前、公有协议在后
+            ApplyProtocolFilter(brandKey);
 
             List<S7Model>? matched = InitDevice.DeviceModels?
                 .Where(d => d.DeviceBrand?.Contains(brandKey, StringComparison.OrdinalIgnoreCase) == true)
@@ -258,19 +260,42 @@ namespace 小玩意.ViewModel
             if (matched is null || matched.Count == 0)
             {
                 DetectedProtocolText = $"配置文件中没有「{brand.DisplayName}」的设备";
-                CurrentProtocol = null;
                 return;
             }
 
             CurrentDevice = matched[0];
 
             CommProtocol detected = ProtocolCatalog.Detect(CurrentDevice);
-            CurrentProtocol = Protocols.FirstOrDefault(p => p.Protocol == detected);
+
+            // 识别结果若不在本品牌可选范围内（例如配置里型号写错、品牌对不上），
+            // 退回列表第一项，避免下拉框变成空白、让人以为没有可用协议
+            CurrentProtocol = Protocols.FirstOrDefault(p => p.Protocol == detected)
+                              ?? Protocols.FirstOrDefault();
 
             string detectedName = ProtocolCatalog.GetDisplayName(detected);
             DetectedProtocolText = matched.Count > 1
                 ? $"配置文件识别：{detectedName}（共 {matched.Count} 台，显示第 1 台）"
                 : $"配置文件识别：{detectedName}";
+        }
+
+        /// <summary>
+        /// 按品牌重建协议下拉的内容。
+        /// 作用：清空现有项，填入该品牌专属协议与公有协议。
+        /// 目的：ComboBox 绑定的是这个集合实例，重建内容后下拉会立刻跟着变；
+        ///      若改成"换一个新集合"则会丢失绑定。传 null 表示没选品牌，只剩公有协议。
+        /// </summary>
+        private void ApplyProtocolFilter(string? brandKey)
+        {
+            IReadOnlyList<ProtocolOption> allowed = ProtocolCatalog.ForBrand(brandKey);
+
+            Protocols.Clear();
+            foreach (ProtocolOption option in allowed)
+            {
+                Protocols.Add(option);
+            }
+
+            // 列表重建后原选中项已不在集合中，先清空，避免下拉框显示一个已不存在的协议
+            CurrentProtocol = null;
         }
 
         #endregion
