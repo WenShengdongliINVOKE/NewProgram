@@ -158,6 +158,10 @@ namespace 小玩意.Model
             if (brand.Contains("Omron", StringComparison.OrdinalIgnoreCase)) return CommProtocol.OmronFins;
             if (brand.Contains("ABB", StringComparison.OrdinalIgnoreCase)) return CommProtocol.AbbSdk;
 
+            // 禾川没有厂商专属协议，通讯层用的就是标准 Modbus TCP（默认 502），
+            // 不单独识别的话会落到最后的 Tcp 分支，界面显示成「通用 TCP」，与实际驱动对不上。
+            if (brand.Contains("Hechuan", StringComparison.OrdinalIgnoreCase)) return CommProtocol.ModbusTcp;
+
             // 有串口号，或连接方式写明是串口，按 Modbus RTU 处理
             if (!string.IsNullOrWhiteSpace(device.SerialPortName)
                 || connection.Contains("串口", StringComparison.Ordinal)) return CommProtocol.ModbusRtu;

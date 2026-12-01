@@ -78,7 +78,12 @@ namespace 小玩意.ViewModel
         /// <summary>
         /// 这里是一个二维集合 外层List代表PLC设备数量 内层List代表每个PLC设备下的所有的地址的 名称  数据类型 地址 当前值
         /// </summary>
-        List<List<Tuple<string, PlcDataType, string>>> ValuePairs = new List<List<Tuple<string, PlcDataType, string>>>();
+        /// <remarks>
+        /// 已废弃：点位定义改由 InitDevice.PlcValuePairs 按设备名称分组保存。
+        /// 保留注释仅为说明原设计——它靠「子列表内所有元素的名称都等于设备地址」来定位分组，
+        /// 而名称列实际存的是变量名，旧配置里恰好填成 IP 才碰巧能用。
+        /// </remarks>
+        // List<List<Tuple<string, PlcDataType, string>>> ValuePairs = new ...
         /// <summary>
         /// 当前选中PLC的索引值
         /// </summary>
@@ -90,8 +95,19 @@ namespace 小玩意.ViewModel
 
 
 
-        public S7CommViweModel()
+        /// <summary>
+        /// 当前详情面板所属的品牌关键字（如 Siemens、SanLing）。
+        /// 作用：只把配置里属于该品牌的设备装进 MyDevice。
+        /// 目的：配置表现在同时有多台不同品牌的 PLC，不过滤的话选「西门子」时
+        ///      设备列表里会同时出现三菱和松下的机器，操作员无法判断该点哪一台。
+        /// 为空表示不过滤，列出全部设备（独立页面 PlcMessagePage 用这种模式）。
+        /// </summary>
+        private string? _brandKey;
+
+        public S7CommViweModel(string? brandKey = null)
         {
+            _brandKey = brandKey;
+
             ConnCommand = new RelayCommand(S7ConnCommand);
           
             // 作用：先把点位集合实例化出来。
@@ -104,18 +120,45 @@ namespace 小玩意.ViewModel
             Thread.Sleep(100);
             GetSelectPLCAllData();
         }
+
+        /// <summary>
+        /// 切换品牌过滤条件。
+        /// 作用：重新加载设备列表并重置选中项，读取循环保持运行。
+        /// 目的：在左侧导航里换一个品牌时复用同一个详情模型，而不是每换一次就新建一个——
+        ///      新建意味着再起一条常驻读取循环，几个来回就会有多条循环抢同一个 PLC 连接，
+        ///      读出来的值会来回跳，CPU 也被占满。
+        /// </summary>
+        /// <param name="brandKey">品牌关键字，为空则列出全部设备</param>
+        public void SetBrand(string? brandKey)
+        {
+            _brandKey = brandKey;
+            GetPlcDevice();
+
+            // 之前被 Stop 停掉的循环要重新拉起，否则切回该品牌后点位永远停在旧值
+            if (_stopped)
+            {
+                _stopped = false;
+                _ = GetSelectPLCAllData();
+            }
+        }
         /// <summary>
         /// 获取PLC设备信息 并加载到界面
         /// </summary>
         private void GetPlcDevice()
         {
-            //MyDevice = InitDevice.InterfaceModels;
-            MyDevice = new ObservableCollection<S7Model>();
-            foreach (var item in InitDevice.DeviceModels)
+            // 作用：按品牌过滤配置里读出来的设备，再装进界面集合。
+            // 目的：原代码为每个设备 new 了一个只赋值 IP / 机架 / 槽号 / CPU 型号的新对象，
+            //      把设备名称、型号、端口、串口号全丢了，所以界面上既看不到设备名也看不到型号；
+            //      同时也没有按品牌筛选，选西门子时会把其他品牌的设备一并列出来。
+            IEnumerable<S7Model> source = InitDevice.DeviceModels ?? new List<S7Model>();
+
+            if (!string.IsNullOrWhiteSpace(_brandKey))
             {
-                MyDevice.Add(new S7Model() { S7Address = item.S7Address, S7Rack = item.S7Rack, S7Slot = item.S7Slot, CpuType = item.CpuType });
+                source = source.Where(d =>
+                    d.DeviceBrand?.Contains(_brandKey, StringComparison.OrdinalIgnoreCase) == true);
             }
-            ValuePairs = InitDevice.SiemensValuePairs;
+
+            MyDevice = new ObservableCollection<S7Model>(source);
 
             // 作用：默认选中第一台设备。
             // 目的：点位读取是围绕"当前选中设备"进行的，不预选的话打开面板后点位区一直空着，
@@ -153,8 +196,6 @@ namespace 小玩意.ViewModel
 
 
         }
-        bool Tmp = true;
-        string Tmpnums = string.Empty;
 
         /// <summary>
         /// 停止标志。
@@ -184,64 +225,53 @@ namespace 小玩意.ViewModel
                 try
                 {
                    
-                    //根据当前选择的PLC对象去找它的实例 找到此实例之后 调用它自己的 GetAllPlcDataAddress 方法
-
-                    // 作用：加上 SelectedSide 判空。
-                    // 目的：设备清单为空时 SelectedSide 是 null，下一行取 .S7Address 会抛空引用，
-                    //      异常被外层 catch 吞掉，表现为每 300ms 刷一条错误日志、界面毫无反应。
-                    if (SelectedSide is not null
-                        && ValuePairs.Any()
-                        && ConnectDeviceViweModel._siemens?.Any() == true)
+                    // 作用：按当前选中设备取点位定义并刷新界面。
+                    // 目的：原来这里要求「必须已有通讯对象」才进入，没连过的设备连点位的名称和地址
+                    //      都看不到，界面一片空白；现在未连接时也先把点位定义列出来，
+                    //      值一栏提示「未连接」，连上之后自然刷新成真实值。
+                    if (SelectedSide is not null)
                     {
-                        // 作用：按地址从接口集合里筛出当前设备对应的通讯实例。
-                        // 目的：集合类型已经是 IPlccommiunctionCommand，用 Address 属性筛选即可，
-                        //      不必再把对象转回 Siemens 去读私有字段——这正是这层契约存在的意义。
-                        IPlccommiunctionCommand? target = ConnectDeviceViweModel._siemens
-                            .FirstOrDefault(o => o.Address == SelectedSide.S7Address);
+                        // 按设备名称取点位定义：配置文件变量表已按「设备名称 / 变量名称 / 类型 / 地址」组织
+                        List<Tuple<string, PlcDataType, string>> pairs =
+                            InitDevice.GetValuePairs(SelectedSide.DeviceName);
 
-                        if (target is null)
+                        if (pairs.Count > 0)
                         {
-                            // FirstOrDefault 找不到时返回 null，原来直接在上面调方法会抛空引用，
-                            // 而异常被外层 catch 吞掉只记一条日志，现场只能看到"点位不刷新"。
-                            logger.Warn($"没有找到地址为 {SelectedSide.S7Address} 的通讯对象，本轮跳过读取");
-                        }
-                        else
-                        {
-                            // 找不到该设备的点位定义时传空表，基类会直接返回空列表，不会抛空引用
-                            List<Tuple<string, PlcDataType, string>> pairs = ValuePairs
-                                .FirstOrDefault(o => o.All(o => o.Item1 == SelectedSide.S7Address))
-                                ?? new List<Tuple<string, PlcDataType, string>>();
+                            // 作用：按地址从接口集合里筛出当前设备对应的通讯实例。
+                            // 目的：集合类型是 IPlccommiunctionCommand，用 Address 属性筛选即可，
+                            //      不必转回 Siemens 去读私有字段——这正是这层契约存在的意义。
+                            IPlccommiunctionCommand? target = ConnectDeviceViweModel._siemens?
+                                .FirstOrDefault(o => o.Address == SelectedSide.S7Address);
 
-                            var ReadAllPlc = await target.GetAllPlcDataAddress(pairs);
+                            List<S7ValueModel> readValues;
 
-                            if ((Tmp) || Tmpnums != SelectedSide.S7Address)
+                            if (target is not null && target.IsConnected)
                             {
-                                Tmp = false;
-                                Tmpnums = SelectedSide.S7Address;
-                                //异步切换UI线程防止出现跨线程异常
-                                Application.Current.Dispatcher.Invoke(() =>
-                                {
-                                    if (MyDataValue.Any())
+                                readValues = await target.GetAllPlcDataAddress(pairs);
+                            }
+                            else
+                            {
+                                // 未连接或尚无通讯对象时，只把点位定义展开，不当成读取结果
+                                readValues = pairs
+                                    .Select(p => new S7ValueModel
                                     {
-                                        MyDataValue.Clear();
-                                    }
-
-                                    foreach (var item in ReadAllPlc)
-                                    {
-                                        MyDataValue.Add(new S7ValueModel() { Address = item.Address, Name = item.Name, Value = item.Value });
-                                    }
-                                });
+                                        Name = p.Item1,
+                                        Address = p.Item3,
+                                        Value = target is null ? "未连接" : "连接中"
+                                    })
+                                    .ToList();
                             }
 
-                            //异步切换UI线程防止出现跨线程异常
+                            // 作用：整表重建而不是原地赋值。
+                            // 目的：S7ValueModel 没有实现属性变更通知，给已有对象赋值界面不会刷新；
+                            //      原来的「原地赋值给自己」那段代码实际什么也没做，所以点位值永远停在首帧。
+                            //      重建的代价可以接受：单台设备通常只有几十个点位。
                             Application.Current.Dispatcher.Invoke(() =>
                             {
-                                //每次读取PLC数据后 更新界面数据
-                                foreach (var ReadAllPlcValue in MyDataValue)
+                                MyDataValue.Clear();
+                                foreach (var item in readValues)
                                 {
-                                    ReadAllPlcValue.Name = ReadAllPlcValue.Name;
-                                    ReadAllPlcValue.Address = ReadAllPlcValue.Address;
-                                    ReadAllPlcValue.Value = ReadAllPlcValue.Value;
+                                    MyDataValue.Add(item);
                                 }
                             });
                         }

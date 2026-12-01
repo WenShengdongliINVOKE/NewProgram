@@ -208,7 +208,7 @@ namespace 小玩意.Comm
             {
                 logger.Warn($"{DriverName} 写入 Int16 失败：\"{value}\" 不是合法 16 位整数（地址 {DBaddress}）");
                 return false;
-            }
+            } 
 
             return ExecuteWrite(DBaddress, () => WriteInt16Core(DBaddress, parsed));
         }

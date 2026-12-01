@@ -21,20 +21,40 @@ namespace 小玩意
         /// 设备信息 包含通讯参数
         /// </summary>
         public static List<S7Model>? DeviceModels= new List<S7Model>();
-       
-        /// <summary>
-        /// 所有西门子PLC数据点信息
-        /// </summary>
-        public static List<List<Tuple<string, PlcDataType, string>>>? SiemensValuePairs= new List<List<Tuple<string, PlcDataType, string>>>();
+
         /// <summary>
         /// 所有ABB机器人数据点信息
         /// </summary>
-        public static List<Tuple<string ,string,string,string>> AbbValuePairs= new List<Tuple<string, string, string, string>>();
+        public static List<Tuple<string, string, string, string>> AbbValuePairs = new List<Tuple<string, string, string, string>>();
 
         /// <summary>
-        /// 所有三菱PLC数据点信息
+        /// 全部 PLC 的点位定义，按设备名称分组。
+        /// 作用：一次读全配置表的变量表，用「设备名称」作键，值是这台设备的点位列表（变量名 / 类型 / 地址）。
+        /// 目的：原来按品牌拆成 SiemensValuePairs 和 SanLingValuePairs 两个列表，
+        ///      每加一个品牌就要再多一个静态字段和一段解析分支；而且上层拿到的是
+        ///      「一串子列表」，只能靠猜哪一组属于哪台设备——原代码甚至拿变量名称去比设备 IP，
+        ///      旧配置里 A 列恰好填的是 IP 才碰巧能用。改成以设备名称为键之后，
+        ///      「当前选中的是哪台设备」和「这台设备有哪些点位」直接对得上。
         /// </summary>
-        public static List<List<Tuple<string, PlcDataType, string>>>? SanLingValuePairs = new List<List<Tuple<string, PlcDataType, string>>>();
+        public static Dictionary<string, List<Tuple<string, PlcDataType, string>>> PlcValuePairs { get; }
+            = new Dictionary<string, List<Tuple<string, PlcDataType, string>>>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// 按设备名称取点位定义。
+        /// 作用：查不到时返回空列表，不返回 null。
+        /// 目的：调用方会直接把这个结果交给批量读取方法，返回 null 会让每个调用处都得写一次判空；
+        ///      空列表的语义也正确——这台设备在变量表里确实没有配点位。
+        /// </summary>
+        /// <param name="deviceName">设备名称，对应设备表第一列</param>
+        /// <returns>点位定义列表，未配置时为空列表</returns>
+        public static List<Tuple<string, PlcDataType, string>> GetValuePairs(string? deviceName)
+        {
+            if (string.IsNullOrWhiteSpace(deviceName)) return new List<Tuple<string, PlcDataType, string>>();
+
+            return PlcValuePairs.TryGetValue(deviceName, out var pairs)
+                ? pairs
+                : new List<Tuple<string, PlcDataType, string>>();
+        }
         /// <summary>
         /// 初始化所有配置信息
         /// </summary>
@@ -73,16 +93,35 @@ namespace 小玩意
                 });
             }
 
+                // 作用：按第一列「设备名称」把变量表里的点位挂到对应设备下。
+                // 目的：列顺序已调整为 设备名称 / 变量名称 / 数据类型 / DB地址 / 设备型号，
+                //      之所以把设备名称放第一列，是因为它是分组的键——原来放在第 4 列时，
+                //      上层只能拿到"一串子列表"，无法判断哪一组属于哪台设备。
                 foreach (var item in Result.Sheet2)
                 {
-                    if (item.Item5.Contains("Siemens"))
-                    {
-                        SiemensValuePairs.Add(new List<Tuple<string, PlcDataType, string>>() { new Tuple<string, PlcDataType, string>(item.Item1, GetPlcDataType(item.Item2), item.Item3) });
-                    }
-                    else if (item.Item5.Contains("SanLing"))
-                    {
-                        SanLingValuePairs.Add(new List<Tuple<string, PlcDataType, string>>() { new Tuple<string, PlcDataType, string>(item.Item1, GetPlcDataType(item.Item2), item.Item3) });
+                    string deviceName = item.Item1;
 
+                    // 设备名为空的行无法归属，跳过而不是塞进某个默认设备
+                    if (string.IsNullOrWhiteSpace(deviceName)) continue;
+
+                    if (!PlcValuePairs.TryGetValue(deviceName, out var pairs))
+                    {
+                        pairs = new List<Tuple<string, PlcDataType, string>>();
+                        PlcValuePairs[deviceName] = pairs;
+                    }
+
+                    try
+                    {
+                        // 元组含义：变量名称 / 数据类型 / DB地址
+                        pairs.Add(Tuple.Create(item.Item2, GetPlcDataType(item.Item3), item.Item4));
+                    }
+                    catch (ArgumentException ex)
+                    {
+                        // 作用：单个点位类型写错时跳过该行。
+                        // 目的：GetPlcDataType 遇到不认识的字会抛异常，原来一路抛到构造函数，
+                        //      结果是"配置表里有一格填错，整台设备的点位全加载不出来"，
+                        //      而且错误信息只说是类型不支持，不说是哪一行。
+                        logger.Error(ex, $"变量表第 {deviceName} 设备的点位「{item.Item2}」类型无法识别，已跳过");
                     }
                 }
             foreach (var item in Result.Sheet3)

@@ -117,7 +117,11 @@ namespace 小玩意
                     foreach (var row in dataRows)
                     {
                         //Console.WriteLine($"📌 第 {rowIndex} 行数据：");
-                        rowData.Sheet2.Add(new Tuple<string, string, string, string, string>(row.Cell(1).IsEmpty() ? "" : row.Cell(1).Value.ToString().Trim(), row.Cell(2).IsEmpty() ? "" : row.Cell(2).Value.ToString().Trim(), row.Cell(3).IsEmpty() ? "" : row.Cell(3).Value.ToString().Trim(), row.Cell(4).IsEmpty() ? "" : row.Cell(4).Value.ToString().Trim(), row.Cell(5).IsEmpty() ? "" : row.Cell(5).Value.ToString().Trim()));
+                        // 5 列：设备名称 / 变量名称 / 数据类型 / DB地址 / 设备型号
+                        // 设备名称放第一列，是因为它要作为「哪些点位属于哪台设备」的分组键，
+                        // 放在中间列时上层只能拿到一串子列表，无法判断归属。
+                        rowData.Sheet2.Add(new Tuple<string, string, string, string, string>(
+                            Text(row, 1), Text(row, 2), Text(row, 3), Text(row, 4), Text(row, 5)));
 
                         rowIndex++;
                     }

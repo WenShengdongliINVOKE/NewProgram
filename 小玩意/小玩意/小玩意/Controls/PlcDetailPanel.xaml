@@ -86,13 +86,13 @@
 
                 <Grid Margin="10,0,10,6">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="2*"/>
-                        <ColumnDefinition Width="1*"/>
-                        <ColumnDefinition Width="1*"/>
+                        <ColumnDefinition Width="1.4*"/>
+                        <ColumnDefinition Width="1.2*"/>
+                        <ColumnDefinition Width="1.6*"/>
                     </Grid.ColumnDefinitions>
-                    <TextBlock Text="地址" Style="{StaticResource DetailColumnHeaderStyle}"/>
-                    <TextBlock Grid.Column="1" Text="机架" Style="{StaticResource DetailColumnHeaderStyle}"/>
-                    <TextBlock Grid.Column="2" Text="槽号" Style="{StaticResource DetailColumnHeaderStyle}"/>
+                    <TextBlock Text="设备名称" Style="{StaticResource DetailColumnHeaderStyle}"/>
+                    <TextBlock Grid.Column="1" Text="型号" Style="{StaticResource DetailColumnHeaderStyle}"/>
+                    <TextBlock Grid.Column="2" Text="IP 地址" Style="{StaticResource DetailColumnHeaderStyle}"/>
                 </Grid>
 
                 <!--
@@ -113,13 +113,13 @@
                         <DataTemplate>
                             <Grid>
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="2*"/>
-                                    <ColumnDefinition Width="1*"/>
-                                    <ColumnDefinition Width="1*"/>
+                                    <ColumnDefinition Width="1.4*"/>
+                                    <ColumnDefinition Width="1.2*"/>
+                                    <ColumnDefinition Width="1.6*"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Text="{Binding S7Address}" Style="{StaticResource DetailCellStyle}"/>
-                                <TextBlock Grid.Column="1" Text="{Binding S7Rack}" Style="{StaticResource DetailCellStyle}"/>
-                                <TextBlock Grid.Column="2" Text="{Binding S7Slot}" Style="{StaticResource DetailCellStyle}"/>
+                                <TextBlock Text="{Binding DeviceName}" Style="{StaticResource DetailCellStyle}"/>
+                                <TextBlock Grid.Column="1" Text="{Binding DeviceBrand}" Style="{StaticResource DetailCellStyle}"/>
+                                <TextBlock Grid.Column="2" Text="{Binding S7Address}" Style="{StaticResource DetailCellStyle}"/>
                             </Grid>
                         </DataTemplate>
                     </ListBox.ItemTemplate>

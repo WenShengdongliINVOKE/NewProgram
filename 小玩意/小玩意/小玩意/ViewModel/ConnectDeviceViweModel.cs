@@ -421,33 +421,45 @@ namespace 小玩意.ViewModel
         }
 
         /// <summary>
-        /// 当前选中的是不是西门子品牌。
-        /// 作用：决定下方是显示详细信息面板，还是显示"暂无数据"的提示。
-        /// 目的：其余品牌的通讯类还没实现，点位数据无从获取；
-        ///      硬显示一个空面板会让操作员以为连上了却读不到数，反而更难判断。
+        /// 当前选中项是否应当显示 PLC 详细信息面板。
+        /// 作用：决定下方是显示设备清单与点位，还是显示"暂无数据"的提示。
+        /// 目的：原来这里限定只有西门子才显示，其余品牌即使通讯类已经就绪也看不到设备清单；
+        ///      现在六个品牌的通讯实现都已具备，凡是 PLC 品牌就应当能展开看设备和点位。
         /// </summary>
-        public bool IsSiemensSelected
-            => SelectedItem is { Kind: DeviceNavKind.Plc } && SelectedItem.Brand?.ModelType == typeof(SiemensPlc);
+        public bool CanShowPlcDetail => SelectedItem is { Kind: DeviceNavKind.Plc, Brand: not null };
 
         /// <summary>
         /// 唤醒或收起 PLC 详细信息面板。
-        /// 作用：选中西门子品牌时创建并启动详情模型；切到别的品牌时停掉并释放。
+        /// 作用：选中 PLC 品牌时创建详情模型并按品牌过滤设备；切到非 PLC 项时停掉并释放。
         /// 目的：详情模型里有 while 常驻读取循环，必须在切走时停掉，
         ///      否则每切换一次品牌就多一个循环，互相抢同一个 PLC 连接，读出来的值会来回跳。
         /// </summary>
         private void WakeUpPlcDetail()
         {
-            OnPropertyChanged(nameof(IsSiemensSelected));
+            OnPropertyChanged(nameof(CanShowPlcDetail));
 
-            if (!IsSiemensSelected)
+            if (SelectedItem is not { Kind: DeviceNavKind.Plc, Brand: { } brand })
             {
                 _plcDetail?.Stop();
                 PlcDetail = null;
                 return;
             }
 
-            // 只在没有实例时创建；已有实例继续用，避免同品牌内来回切换反复起循环
-            PlcDetail ??= new S7CommViweModel();
+            // 品牌类名去掉 Plc 后缀正好等于配置表里的型号写法，如 SiemensPlc → Siemens
+            string brandKey = brand.ModelType.Name.Replace("Plc", string.Empty, StringComparison.Ordinal);
+
+            if (_plcDetail is null)
+            {
+                _plcDetail = new S7CommViweModel(brandKey);
+                PlcDetail = _plcDetail;
+            }
+            else
+            {
+                // 复用同一个模型，只切换品牌过滤条件：
+                // 每换一个品牌就新建的话，会不断起新的读取循环，几个来回就把连接和 CPU 吃满
+                _plcDetail.SetBrand(brandKey);
+                PlcDetail = _plcDetail;
+            }
         }
 
         /// <summary>
@@ -493,77 +505,141 @@ namespace 小玩意.ViewModel
                 return;
             }
 
-            if (brand.ModelType == typeof(SiemensPlc))
+            // 作用：按品牌名从配置里筛出属于该品牌的设备。
+            // 目的：原来只认西门子、三菱两种品牌类型，其余品牌直接走到"该品牌无连接入口"，
+            //      即使通讯类已经写好也连不上。现在品牌类名去掉 Plc 后缀正好等于配置表里
+            //      的型号写法（SiemensPlc → Siemens），按这个关键字筛选即可覆盖全部品牌。
+            string brandKey = brand.ModelType.Name.Replace("Plc", string.Empty, StringComparison.Ordinal);
+
+            List<S7Model> devices = (InitDevice.DeviceModels ?? new List<S7Model>())
+                .Where(d => d.DeviceBrand?.Contains(brandKey, StringComparison.OrdinalIgnoreCase) == true)
+                .ToList();
+
+            if (devices.Count == 0)
             {
-                ConnectSiemens();
+                ConnectionStateText = "配置里没有该品牌的设备";
+                ErrorViewModel.Errornotice($"配置清单里没有「{brand.DisplayName}」的设备，请检查 ini\\配置文件.xlsx。", true, 1);
                 return;
             }
 
-            if (brand.ModelType == typeof(SanLingPlc))
-            {
-                // 作用：三菱暂不连接，只说明原因。
-                // 目的：配置表里没有记录三菱的 IP 和端口（设备表目前只有西门子字段），
-                //      硬拿西门子的地址去接三菱会连到错误设备上，比连不上更危险。
-                ConnectionStateText = "配置缺少三菱设备";
-                ErrorViewModel.Errornotice("配置清单里还没有三菱 PLC 的地址与端口，请先补充配置。", true, 1);
-                return;
-            }
-
-            ConnectionStateText = "该品牌无连接入口";
+            ConnectDevices(devices, brand.DisplayName);
         }
 
         /// <summary>
-        /// 连接配置里的全部西门子设备。
-        /// 作用：遍历配置表创建通讯对象，并在后台线程执行以免卡住界面。
-        /// 目的：Siemens 的构造函数里就会发起连接并同步等待结果，
-        ///      放在 UI 线程会直接假死到超时；后台线程连完再回 UI 刷新状态。
+        /// 连接指定的一批设备。
+        /// 作用：为每台设备创建对应品牌的通讯对象、建立连接，并统计成功台数。
+        /// 目的：原来这个方法是写死的西门子版本（ConnectSiemens），只能 new Siemens。
+        ///      品牌一多就得为每个品牌复制一份几乎相同的循环，而且"连接"和"创建"的细节
+        ///      在各品牌并不一致（西门子构造即连，三菱/松下要显式调 Connect），
+        ///      复制代码时很容易漏掉某一步，表现为"某个品牌连不上"。
+        ///      统一到一个循环里，由 CreateDevice 负责按型号分派，差异只存在于那一个方法内。
         /// </summary>
-        private void ConnectSiemens()
+        /// <param name="devices">要连接的设备清单</param>
+        /// <param name="brandName">品牌显示名，用于日志与提示</param>
+        private void ConnectDevices(List<S7Model> devices, string brandName)
         {
-            var devices = InitDevice.DeviceModels;
-            if (devices is null || devices.Count == 0)
-            {
-                ConnectionStateText = "配置中没有设备";
-                ErrorViewModel.Errornotice("配置清单里没有可用的西门子设备，请检查 ini\\配置文件.xlsx。", true, 1);
-                return;
-            }
-
             ConnectionStateText = "正在连接…";
 
+            // 作用：把连接动作放到后台线程。
+            // 目的：各驱动的 ConnectServer 都是同步阻塞调用，在界面线程执行会直接假死到超时。
             Task.Factory.StartNew(() =>
             {
                 _siemens ??= new List<IPlccommiunctionCommand>();
 
                 // 先清掉同地址的旧实例，避免反复点击连接后列表里堆出重复连接
-                // 地址改从契约的 Address 属性取：原来读的是 Siemens 的 _address 字段，
-                // 集合换成接口之后拿不到具体类型的私有字段
+                // 地址从契约的 Address 属性取：集合是接口类型，拿不到具体类型的私有字段
                 _siemens.RemoveAll(p => devices.Any(d => d.S7Address == p.Address));
+
+                int okCount = 0;
 
                 foreach (S7Model device in devices)
                 {
                     try
                     {
-                        _siemens.Add(new Siemens(device.CpuType, device.S7Address!, device.S7Rack, device.S7Slot));
+                        IPlccommiunctionCommand? comm = CreateDevice(device);
+
+                        if (comm is null)
+                        {
+                            logger.Warn($"设备 {device.DeviceName}（型号 {device.DeviceBrand}）没有对应的通讯实现，已跳过");
+                            continue;
+                        }
+
+                        // 西门子在构造时已经连过，这里再连一次是空操作；
+                        // 其余品牌构造只建对象，必须显式连接，否则读点位会全部返回默认值
+                        if (!comm.IsConnected) comm.Connect();
+
+                        _siemens.Add(comm);
+                        if (comm.IsConnected) okCount++;
                     }
                     catch (Exception ex)
                     {
                         // 单台失败不中断其余设备，配置里某一台地址写错不该让整条线都连不上
-                        logger.Error(ex, $"连接西门子 PLC 失败：{device.S7Address}");
+                        logger.Error(ex, $"连接{brandName}设备失败：{device.DeviceName} / {device.S7Address}");
                     }
                 }
 
-                // 在线台数统计改读契约的 IsConnected：原来读 Siemens 的 iSconn 字段，
-                // 集合换成接口之后那个字段不可见
-                int okCount = _siemens.Count(p => p.IsConnected);
-
-                // 回到 UI 线程刷新：ObservableCollection 绑定在界面上，跨线程修改会抛异常
+                // 回到 UI 线程刷新：这些属性绑定在界面上，跨线程赋值会抛异常
                 Application.Current?.Dispatcher.Invoke(() =>
                 {
                     ConnectionStateText = okCount > 0 ? $"已连接 {okCount} / {devices.Count} 台" : "连接失败";
                 });
 
-                logger.Info($"西门子 PLC 连接完成：成功 {okCount} / 共 {devices.Count} 台");
+                logger.Info($"{brandName} 连接完成：成功 {okCount} / 共 {devices.Count} 台");
             });
+        }
+
+        /// <summary>
+        /// 按设备型号创建对应品牌的通讯对象。
+        /// 作用：把「型号文字 → 通讯类」的映射集中到一处。
+        /// 目的：这是全项目唯一需要知道"哪个品牌用哪个类"的地方；
+        ///      分散在各调用处的话，新增品牌必须把所有连接入口都改一遍，漏一处就是某个入口连不上。
+        /// </summary>
+        /// <param name="device">设备配置</param>
+        /// <returns>通讯对象；型号无法识别或缺少地址时返回 null</returns>
+        private static IPlccommiunctionCommand? CreateDevice(S7Model device)
+        {
+            // 没有地址就无从连接，直接返回 null 由调用方记日志跳过，
+            // 而不是构造一个地址为空的驱动对象去撞库
+            if (string.IsNullOrWhiteSpace(device.S7Address)) return null;
+
+            string brand = device.DeviceBrand ?? string.Empty;
+
+            // 端口优先用配置值；配置没填时按各协议默认端口兜底，
+            // 避免用 0 去连（0 不是合法端口，驱动会直接报连接失败）
+            int port = device.Port;
+
+            if (brand.Contains("Siemens", StringComparison.OrdinalIgnoreCase))
+            {
+                return new Siemens(device.CpuType, device.S7Address, device.S7Rack, device.S7Slot);
+            }
+
+            if (brand.Contains("SanLing", StringComparison.OrdinalIgnoreCase)
+                || brand.Contains("Mitsubishi", StringComparison.OrdinalIgnoreCase))
+            {
+                return new SanLing(device.S7Address, port > 0 ? port : 6000);
+            }
+
+            if (brand.Contains("Panasonic", StringComparison.OrdinalIgnoreCase))
+            {
+                return new PanasonicComm(device.S7Address, port > 0 ? port : 5007);
+            }
+
+            if (brand.Contains("Inovance", StringComparison.OrdinalIgnoreCase))
+            {
+                return new InovanceComm(device.S7Address, port > 0 ? port : 502);
+            }
+
+            if (brand.Contains("Omron", StringComparison.OrdinalIgnoreCase))
+            {
+                return new OmronComm(device.S7Address, port > 0 ? port : 9600);
+            }
+
+            if (brand.Contains("Hechuan", StringComparison.OrdinalIgnoreCase))
+            {
+                return new HechuanComm(device.S7Address, port > 0 ? port : 502);
+            }
+
+            return null;
         }
 
         #endregion
