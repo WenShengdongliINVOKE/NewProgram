@@ -11,7 +11,7 @@ namespace 小玩意.Comm
     ///      如果每个类各写一份 ReadPlc 和四个写入方法，就会出现四份几乎相同的代码，
     ///      以后修一个 bug 要改四处，漏一处就是一个只在实际某个品牌上暴露的问题。
     /// </summary>
-    internal abstract class HslPlcBase : IPlccommiunctionCommand, IDisposable
+    public abstract class HslPlcBase : IPlccommiunctionCommand, IDisposable
     {
         private static readonly Logger logger = LogManager.GetCurrentClassLogger();
 

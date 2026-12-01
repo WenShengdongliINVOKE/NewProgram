@@ -1,293 +1,177 @@
-﻿using NLog;
+﻿using HslCommunication;
+using HslCommunication.Profinet.Siemens;
 using S7.Net;
-using System.Text;
-using System.Windows;
 using 小玩意.Model;
-using 小玩意.ViewModel;
 
 namespace 小玩意.Comm
 {
-    public class Siemens : IPlccommiunctionCommand
+    /// <summary>
+    /// 西门子 PLC 通讯。
+    /// 作用：基于 HslCommunication 的 SiemensS7Net 实现 S7 协议的点位读写。
+    /// 目的：原实现用的是 S7netplus，与三菱、松下等品牌的通讯类在写法上完全不同
+    ///      （一个同步连接、一个靠返回码，异常处理各写一套）。统一到 HslPlcBase 之后，
+    ///      所有品牌共用同一套读写、日志与容错逻辑，排查问题时不必再分辨是哪个驱动。
+    /// 注意：连接参数仍沿用 CpuType / 机架 / 槽号，内部翻译成 Hsl 的 SiemensPLCS 枚举，
+    ///      调用方（品牌层与视图模型）不需要改动。
+    /// </summary>
+    public sealed class Siemens : HslPlcBase
     {
+        /// <summary>点位数据类型，与三菱类的同名枚举保持一致</summary>
         public enum Type
         {
             Bool = 0,
             Int16 = 1,
             Int32 = 2,
             String = 3,
-            Real = 4,
-
+            Real = 4
         }
-        private static readonly Logger logger = LogManager.GetCurrentClassLogger();
+
+        private readonly SiemensS7Net _plc;
+
+        /// <summary>
+        /// 连接状态。
+        /// 作用：对外暴露一个可读字段。
+        /// 目的：视图模型与品牌层一直在读这个字段判断设备是否在线；
+        ///      基类已用 IsConnected 表达同一件事，这里保留是为了不改动既有调用方。
+        /// </summary>
         public bool iSconn;
+
+        /// <summary>CPU 型号，保留供调用方读取</summary>
         public CpuType _cpuType;
 
+        /// <summary>PLC 地址，保留供调用方读取（按地址匹配连接实例时要用）</summary>
         public string _address;
+
+        /// <summary>机架号</summary>
         public short _rack;
+
+        /// <summary>槽号</summary>
         public short _slot;
-        /// <summary>
-        /// 当前所使用的PLC对象
-        /// </summary>
-        public Plc? _plc;
-        public string? value;
-
 
         /// <summary>
-        /// 初始化PLC
+        /// 初始化并连接西门子 PLC。
+        /// 作用：创建 S7 驱动并立即尝试建立连接。
+        /// 目的：保留了原实现的「构造即连接」行为——品牌层的 GetPlcModels 依赖这一语义，
+        ///      返回的对象即为可用对象。连接失败不抛异常，只把状态置为未连接，
+        ///      由调用方读取状态决定后续动作。
         /// </summary>
-        /// <param name="cpuType">CPU类型</param>
-        /// <param name="address">地址</param>
+        /// <param name="cpuType">CPU 型号</param>
+        /// <param name="address">PLC 的 IP 地址</param>
         /// <param name="rack">机架号</param>
-        /// <param name="slot"> </param>
+        /// <param name="slot">槽号</param>
         public Siemens(CpuType cpuType, string address, short rack, short slot)
         {
+            _cpuType = cpuType;
+            _address = address;
+            _rack = rack;
+            _slot = slot;
 
-            try
+            _plc = new SiemensS7Net(ToPlcsSeries(cpuType), address)
             {
+                Rack = (byte)rack,
+                Slot = (byte)slot
+            };
 
-                this._cpuType = cpuType;
-                this._address = address;
-                this._rack = rack;
-                this._slot = slot;
-                this.value = "";
-                this._plc = new Plc(this._cpuType, this._address, this._rack, this._slot);
-                if (this._plc != null)
-                {
-                    Application.Current.Dispatcher.Invoke(new Action(async () =>
-                    {
-                        await this._plc.OpenAsync();
-                        if (this._plc.IsConnected)
-                        {
-                            this.iSconn = this._plc.IsConnected;
-                        }
-                        else
-                        {
-                            this.iSconn = this._plc.IsConnected;
-                        }
-                    }));
-                }
-
-            }
-            catch (Exception ex)
-            {
-
-                logger.Error(ex.ToString()+"连接超时");
-                //TODO:需要添加日志
-            }
-
-
+            Connect();
         }
+
+        protected override string DriverName => "西门子";
+
         /// <summary>
-        /// 向PLC写入Int类型
+        /// 连接 PLC。
+        /// 作用：建立 S7 连接并同步两个状态字段。
+        /// 目的：基类用 IsConnected，外部读 iSconn，两处必须一起更新，
+        ///      否则会出现"界面显示已连接、实际读写全失败"的错位。
         /// </summary>
-        /// <param name="DBaddress">DB地址</param>
-        /// <param name="value">值</param>
-        /// <returns></returns>
-        public bool WritePlcInt32(string DBaddress, string value)
+        public override bool Connect()
         {
-            if (this._plc != null)
-            {
-                if (!this.iSconn)
-                {
-                    //PLC未连接，正在尝试重连！
-                    this._plc.Open();
-                    WritePlcInt32(DBaddress, value);
-                    return true;
-                }
-
-                this._plc.Write(DBaddress, value);
-                return true;
-            }
-            else
-            {
-                //TODO: 此处需要增加日志
-
-                //PLC未初始化!
-                return false;
-            }
-        }
-        /// <summary>
-        /// 向PLC写入Int16位
-        /// </summary>
-        /// <param name="DBaddress"></param>
-        /// <param name="value"></param>
-        /// <returns></returns>
-        public bool WritePlcInt16(string DBaddress, string value)
-        {
-            if (this._plc != null)
-            {
-                if (!this.iSconn)
-                {
-                    //PLC未连接，正在尝试重连！
-                    this._plc.Open();
-                    WritePlcInt16(DBaddress, value);
-                    return true;
-                }
-
-                this._plc.Write(DBaddress, value);
-                return true;
-            }
-            else
-            {
-                //TODO: 此处需要增加日志
-
-                //PLC未初始化!
-                return false;
-            }
-        }
-        /// <summary>
-        /// 写入Byte
-        /// </summary>
-        /// <param name="DBaddress"></param>
-        /// <param name="value"></param>
-        /// <returns></returns>
-        public bool WritePlcByte(string DBaddress, string value)
-        {
-
-            if (this._plc != null)
-            {
-                Tuple<int, int> tuple = GetString(DBaddress);
-                if (!this.iSconn)
-                {
-                    //PLC未连接，正在尝试重连！
-                    this._plc.Open();
-                    WritePlcByte(DBaddress, value);
-                    return true;
-                }
-
-                this._plc.WriteBytes(DataType.Memory, tuple.Item1, tuple.Item2, Encoding.UTF8.GetBytes(value));
-                return true;
-            }
-            else
-            {
-                //TODO: 此处需要增加日志
-
-                //PLC未初始化!
-                return false;
-            }
-
-        }
-        /// <summary>
-        /// 读取PLC内部数据  因为使用了类型推断来读取数据 所以在传参时需要传入一个目标参数 T 决定了读取和返回的数据类型
-        /// </summary>
-        /// <typeparam name="T">T作为类型推断根据传入的类型返回数据</typeparam>
-        /// <param name="value">类型</param>
-        /// <param name="address">地址</param>
-        /// <returns></returns>
-        public T ReadPlc<T>(T type, string address)
-        {
-            try
-            {
-
-
-                if (this._plc != null)
-                {
-
-                    if (!this.iSconn)
-                    {
-                        //PLC未连接，正在尝试重连！
-                        this._plc.Open();
-                        T t = ReadPlc(type, address);
-                        return t;
-                    }
-
-                    T d = (T)this._plc.Read(address);
-                    return d;
-                }
-                else
-                {
-                    //TODO: 此处需要增加日志
-
-                    //PLC未初始化!
-                    return default(T);
-                }
-            }
-            catch (Exception ex)
-            {
-
-                string s = ex.ToString(); ;
-            }
-            return default(T);
+            OperateResult result = _plc.ConnectServer();
+            IsConnected = result.IsSuccess;
+            iSconn = result.IsSuccess;
+            return IsConnected;
         }
 
         /// <summary>
-        /// 字符串处理
+        /// 把 S7netplus 的 CPU 型号翻译成 HslCommunication 的型号枚举。
+        /// 作用：屏蔽两套库对同一批 PLC 的不同命名。
+        /// 目的：调用方传的仍是原来的 CpuType，不必因为换驱动而修改上层代码；
+        ///      未识别的型号按 1200 处理，与项目原本的默认值一致。
         /// </summary>
-        /// <param name="strvalue"></param>
-        /// <returns></returns>
-        private Tuple<int, int> GetString(string strvalue)
+        private static SiemensPLCS ToPlcsSeries(CpuType cpuType) => cpuType switch
         {
-            //首先提取我需要的字符串
-            var str = _address.Split('.');
-            //再次拆解
-            var db = Convert.ToInt32(str[0].Where(s => int.TryParse($"{s}", out int _)));
-            var startByte = Convert.ToInt32(str[1].Where(s => int.TryParse($"{s}", out int _)));
-            return Tuple.Create(db, startByte);
+            CpuType.S7200 => SiemensPLCS.S200,
+            CpuType.S7200Smart => SiemensPLCS.S200Smart,
+            CpuType.S7300 => SiemensPLCS.S300,
+            CpuType.S7400 => SiemensPLCS.S400,
+            CpuType.S71500 => SiemensPLCS.S1500,
+            _ => SiemensPLCS.S1200
+        };
+
+        protected override OperateResult<bool> ReadBoolCore(string address) => _plc.ReadBool(address);
+
+        protected override OperateResult<short> ReadInt16Core(string address) => _plc.ReadInt16(address);
+
+        protected override OperateResult<int> ReadInt32Core(string address) => _plc.ReadInt32(address);
+
+        protected override OperateResult<float> ReadFloatCore(string address) => _plc.ReadFloat(address);
+
+        protected override OperateResult<string> ReadStringCore(string address, ushort length)
+            => _plc.ReadString(address, length);
+
+        protected override OperateResult WriteInt16Core(string address, short value) => _plc.Write(address, value);
+
+        protected override OperateResult WriteInt32Core(string address, int value) => _plc.Write(address, value);
+
+        protected override OperateResult WriteStringCore(string address, string value) => _plc.Write(address, value);
+
+        /// <summary>
+        /// 批量读取点位。
+        /// 作用：按配置里的类型逐个读取，组装成「名称 / 地址 / 当前值」的列表。
+        /// 目的：点位页需要一次性刷新整张表。原实现只把 Bool 类型加进了返回列表，
+        ///      其余类型读到了却丢弃（相关代码被注释掉），界面上因此永远只有布尔量；
+        ///      这里补齐全部类型的组装。
+        /// </summary>
+        /// <param name="dataAddresss">点位定义：名称、类型、地址</param>
+        /// <returns>点位值与地址的列表</returns>
+        public Task<List<S7ValueModel>> GetAllPlcDataAddress(List<Tuple<string, Siemens.Type, string>> dataAddresss)
+        {
+            return Task.Run(() =>
+            {
+                var result = new List<S7ValueModel>();
+
+                foreach (var item in dataAddresss)
+                {
+                    string name = item.Item1;
+                    string address = item.Item3;
+
+                    // 用类型示例值触发基类的类型分派，失败时返回默认值，不影响后续点位
+                    string value = item.Item2 switch
+                    {
+                        Type.Bool => ReadPlc(true, address).ToString(),
+                        Type.Int16 => ReadPlc((short)0, address).ToString(),
+                        Type.Int32 => ReadPlc(0, address).ToString(),
+                        Type.Real => ReadPlc(0f, address).ToString(),
+                        Type.String => ReadPlc(string.Empty, address) ?? string.Empty,
+                        _ => string.Empty
+                    };
+
+                    result.Add(new S7ValueModel { Name = name, Address = address, Value = value });
+                }
+
+                return result;
+            });
         }
 
         /// <summary>
-        /// 获取当前PLC所有的地址数据   返回包含了 名称  地址 值  的 元组数组
+        /// 释放驱动对象。
+        /// 作用：关闭连接并同步 iSconn。
+        /// 目的：基类的 Dispose 已把 IsConnected 置为 false，这里补上对外字段，
+        ///      避免界面继续显示"已连接"。
         /// </summary>
-        /// <param name="DataAddresss">Type是类型   List<Tuple<string,string>> 第一个string是变量名称，第二个是变量地址 </param>
-        public async Task<List<S7ValueModel>> GetAllPlcDataAddress(List<Tuple<string, Siemens.Type, string>> DataAddresss)
+        protected override void DisposeCore()
         {
-            /// <summary>
-            /// 存储返回的数据  数据名称和DB地址还有数据值
-            /// </summary>
-            List<S7ValueModel> addrssList = new List<S7ValueModel>();
-           
-           
-            await Task.Factory.StartNew(() =>
-            {
-                try
-                {
-                    //这里按照数据类型去分类 把相同类型全都放到一个类型去做读取操作
-                    var Bool = DataAddresss.FindAll(o => o.Item2 == Type.Bool);
-                    var Int16 = DataAddresss.FindAll(o => o.Item2 == Type.Int16);
-                    var Int32 = DataAddresss.FindAll(o => o.Item2 == Type.Int32);
-                    var Real = DataAddresss.FindAll(o => o.Item2 == Type.Real);
-                    var String = DataAddresss.FindAll(o => o.Item2 == Type.String);
-                    foreach (var item in Bool)
-                    {
-                        var ReadValue = ReadPlc(true, item.Item3);
-                        addrssList.Add(new S7ValueModel() { Name = item.Item1.ToString(), Address = item.Item2.ToString(), Value = ReadValue.ToString() });
-                    }
-                    foreach (var item in Int16)
-                    {
-                        var ReadValue = ReadPlc(1, item.Item3);
-                        //addrssList.Add(new Tuple<string, string, string>(item.Item1.ToString(), item.Item2.ToString(), ReadValue.ToString()));
-                    }
-                    foreach (var item in Int32)
-                    {
-                        var ReadValue = ReadPlc(1, item.Item3);
-                        //addrssList.Add(new Tuple<string, string, string>(item.Item1.ToString(), item.Item2.ToString(), ReadValue.ToString()));
-
-                    }
-                    foreach (var item in Real)
-                    {
-                        var ReadValue = ReadPlc(1.1, item.Item3);
-                        //addrssList.Add(new Tuple<string, string, string>(item.Item1.ToString(), item.Item2.ToString(), ReadValue.ToString()));
-                    }
-                    foreach (var item in String)
-                    {
-                        var ReadValue = ReadPlc("", item.Item3);
-                        //addrssList.Add(new Tuple<string, string, string>(item.Item1.ToString(), item.Item2.ToString(), ReadValue.ToString()));
-                    }
-
-                }
-                catch (Exception ex)
-                {
-                    //TODO: 此处需要增加日志
-                      logger.Error(ex, "Siemens.cs读取PLC数据出错！");
-                    //ErrorViewModel.Errornotice($"读取数据失败！Siemens.cs{ex.ToString()}", true, 1);
-
-                }
-            }
-            );
-        
-            return addrssList;
-           
-
+            _plc.Dispose();
+            iSconn = false;
         }
     }
 }

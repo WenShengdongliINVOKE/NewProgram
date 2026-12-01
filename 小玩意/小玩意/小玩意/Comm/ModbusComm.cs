@@ -1,434 +1,94 @@
-﻿using NLog;
+﻿using HslCommunication;
+using HslCommunication.ModBus;
 using System.IO.Ports;
-using 小玩意.ViewModel;
 
 namespace 小玩意.Comm
 {
     /// <summary>
-    /// ModbusRTU通讯类
+    /// Modbus RTU 串口通讯。
+    /// 作用：基于 HslCommunication 的 ModbusRtu 实现串口 Modbus 的点位读写。
+    /// 目的：原实现是手工拼装报文、自己算 CRC，再交给 SerialPort 收发，
+    ///      既容易在字节序上出错，也和其它品牌的通讯类风格完全不同。
+    ///      改用 Hsl 自带驱动后，报文与校验都由库负责，这边只剩参数配置。
     /// </summary>
-    internal class ModbusComm : IDisposable,IPlccommiunctionCommand
+    internal sealed class ModbusComm : HslPlcBase
     {
-        private static readonly Logger logger = LogManager.GetCurrentClassLogger();
-        private int _baudRate;
-
-        private string _portName;
-        private Parity _parity;
-        private StopBits _stopBits;
-        private int _dataBits;
-
-        public int Timeout { get; set; } = 1000;
-        public int RetryCount { get; set; } = 3;
-        private SerialPort SerialPort { get; set; }
-
+        private readonly ModbusRtu _rtu;
 
         /// <summary>
-        /// 初始化ModeBus通讯对象
+        /// 初始化 Modbus RTU 通讯对象。
+        /// 作用：按传入的串口参数配置驱动，但不打开串口。
+        /// 目的：串口是独占资源，打开时机应由调用方掌握；
+        ///      在构造里直接打开会让"创建对象失败"和"端口被占用"混成一个错误。
         /// </summary>
-        /// <param name="_baudRate">波特率</param>
-        /// <param name="_portName">串口号</param>
-        /// <param name="_parity">校验位</param>
-        /// <param name="_stopBits">停止位</param>
-        /// <param name="_dataBits">数据大小</param>
-        /// <param name="_readTimeout">超时时间</param>
-        public ModbusComm(int _baudRate, string _portName, Parity _parity
-                             , StopBits _stopBits, int _dataBits, int _readTimeout)
+        /// <param name="baudRate">波特率</param>
+        /// <param name="portName">串口号，如 COM3</param>
+        /// <param name="parity">校验位</param>
+        /// <param name="stopBits">停止位</param>
+        /// <param name="dataBits">数据位</param>
+        /// <param name="readTimeout">读取超时，单位毫秒</param>
+        /// <param name="station">从站地址，默认 1</param>
+        public ModbusComm(int baudRate, string portName, Parity parity,
+                          StopBits stopBits, int dataBits, int readTimeout, byte station = 1)
         {
-            SerialPort = new SerialPort();
-            this._baudRate = _baudRate;
-            this._portName = _portName;
-            this._parity = _parity;
-            this._stopBits = _stopBits;
-            this._dataBits = _dataBits;
+            _rtu = new ModbusRtu();
 
-            if (SerialPort.IsOpen!)
+            // 作用：把串口参数交给驱动自己的串口配置回调。
+            // 目的：Hsl 内部持有 SerialPort 实例，必须在打开前通过这个回调设置，
+            //      自己另建一个 SerialPort 的话驱动读不到数据。
+            _rtu.SerialPortInni(sp =>
             {
-                SerialPort.BaudRate = _baudRate;
-                SerialPort.PortName = _portName;
-                SerialPort.Parity = _parity;
-                SerialPort.StopBits = _stopBits;
-                SerialPort.DataBits = _dataBits;
-            }
-            //SerialPort.rea = _readTimeout;
+                sp.PortName = portName;
+                sp.BaudRate = baudRate;
+                sp.DataBits = dataBits;
+                sp.Parity = parity;
+                sp.StopBits = stopBits;
 
+                // 超时设在串口上：ModbusRtu 本身没有超时属性，读等待由 SerialPort 控制。
+                // 不能设 0，否则设备稍慢就立刻返回失败，表现为"偶尔能读到、多数时候全空"。
+                if (readTimeout > 0) sp.ReadTimeout = readTimeout;
+            });
 
-
-        }
-        /// <summary>
-        /// 写入单个寄存器
-        /// </summary>
-        /// <param name="slaveAddress">从站地址</param>
-        /// <param name="mode">命令模式</param>
-        /// <param name="startAddress">起始地址</param>
-        /// <param name="str">写入的数据</param>
-        /// <param name="serialPort">通讯对象实例</param>
-        /// <returns></returns>
-        public byte[] WriteSingleRegister(int slaveAddress, byte mode, short startAddress, string str)
-        {
-            ///存储发送的报文
-            byte[] message = null;
-            if (SerialPort != null)
-            {
-                List<ushort> registers = new List<ushort>();
-                for (int i = 0; i < str.Length; i++)
-                {
-                    registers.Add(str[i]);
-                }
-                message = Message.GetReadMessage(slaveAddress, mode, startAddress, short.Parse(str));
-                //发送命令
-                ExecuteWithRetry(() => SerialPort.Write(message, 0, message.Length));
-                return message;
-            }
-            return null;
+            _rtu.Station = station;
         }
 
-        #region 暂存不再使用
+        protected override string DriverName => "Modbus RTU";
 
-        /// <summary>
-        /// 写入单个线圈
-        /// </summary>
-        /// <param name="slaveAddress">从站地址</param>
-        /// <param name="mode">命令模式</param>
-        /// <param name="startAddress">起始地址</param>
-        /// <param name="str">写入的数据</param>
-        /// <param name="serialPort">通讯对象实例</param>
-        /// <returns></returns>
-        public byte[] WriteSingleCoil(int slaveAddress, byte mode, short startAddress, string str)
+        /// <summary>打开串口</summary>
+        public override bool Connect()
         {
-            ///存储发送的报文
-            byte[] message = null;
-            bool value = false;
-            if (SerialPort != null)
-            {
-                if (string.Equals(str, "True", StringComparison.OrdinalIgnoreCase) || str == "1")
-                {
-                    value = true;
-                }
-                else if (string.Equals(str, "False", StringComparison.OrdinalIgnoreCase) || str == "0")
-                {
-                    value = false;
-                }
-                message = Message.MessageGeneration(slaveAddress, mode, startAddress, value);
-
-
-                // byte [] result = GetReadMessage(slaveAddress, mode, startAddress, (bool)textBox2.Text);
-                //发送命令
-                ExecuteWithRetry(() => SerialPort.Write(message, 0, message.Length));
-                return message;
-            }
-            return null;
+            OperateResult result = _rtu.Open();
+            IsConnected = result.IsSuccess;
+            return IsConnected;
         }
+
+        protected override OperateResult<bool> ReadBoolCore(string address) => _rtu.ReadBool(address);
+
+        protected override OperateResult<short> ReadInt16Core(string address) => _rtu.ReadInt16(address);
+
+        protected override OperateResult<int> ReadInt32Core(string address) => _rtu.ReadInt32(address);
+
+        protected override OperateResult<float> ReadFloatCore(string address) => _rtu.ReadFloat(address);
+
+        protected override OperateResult<string> ReadStringCore(string address, ushort length)
+            => _rtu.ReadString(address, length);
+
+        protected override OperateResult WriteInt16Core(string address, short value) => _rtu.Write(address, value);
+
+        protected override OperateResult WriteInt32Core(string address, int value) => _rtu.Write(address, value);
+
+        protected override OperateResult WriteStringCore(string address, string value) => _rtu.Write(address, value);
 
         /// <summary>
-        /// 批量写入线圈
+        /// 关闭串口并释放驱动。
+        /// 作用：显式关闭串口句柄。
+        /// 目的：串口不关闭会一直占用，别的程序（或本程序重连）都打不开，
+        ///      必须先 Close 再 Dispose。
         /// </summary>
-        /// <param name="slaveAddress">从站地址</param>
-        /// <param name="mode">命令模式</param>
-        /// <param name="startAddress">起始地址</param>
-        /// <param name="str">写入的数据</param>
-        /// <param name="serialPort">通讯对象实例</param>
-        /// <returns></returns>
-        public byte[] WriteArrayCoil(int slaveAddress, byte mode, short startAddress, string str)
+        protected override void DisposeCore()
         {
-            ///存储发送的报文
-            byte[] message = null;
-
-            //转换输入的值为大写并去除空格
-            str = str.ToUpper();
-            str = str.Replace(" ", "");
-
-
-            if (SerialPort != null)
-            {
-                //生成写入多个线圈的报文
-                List<bool> value = new List<bool>();
-
-                bool temp = false;
-                if (string.Equals(str, "True", StringComparison.OrdinalIgnoreCase) || str == "1")
-                {
-                    temp = true;
-                }
-                else if (string.Equals(str, "False", StringComparison.OrdinalIgnoreCase) || str == "0")
-                {
-                    temp = false;
-                }
-                else
-                {
-                    ErrorViewModel.Errornotice("输入的数值只能是 1 ，0  或 True , False ", true, 1);
-                }
-
-                value.Add(temp);
-
-                message = Message.MessageGeneration(slaveAddress, mode, startAddress, value);
-                //发送命令
-                ExecuteWithRetry(() => SerialPort.Write(message, 0, message.Length));
-                return message;
-            }
-            return null;
-        }
-
-        #endregion
-
-        /// <summary>
-        /// 批量写入寄存器
-        /// </summary>
-        /// <param name="slaveAddress">从站地址</param>
-        /// <param name="mode">命令模式</param>
-        /// <param name="startAddress">起始地址</param>
-        /// <param name="str">写入的数据</param>
-        /// <param name="serialPort">通讯对象实例</param>
-        /// <returns></returns>
-        public byte[] WriteArrayRegister(int slaveAddress, byte mode, short startAddress, string str)
-        {
-            ///存储发送的报文
-            byte[] message = null;
-
-            str = str.Replace(" ", "");
-            //生成写入多个寄存器的报文
-            if (SerialPort != null)
-            {
-                try
-                {
-                    short value = short.Parse(str);
-                    message = Message.MessageGeneration(slaveAddress, mode, startAddress, value);
-                }
-                catch (Exception)
-                {
-                    ErrorViewModel.Errornotice("输入有误 ", true, 1);
-                    return null;
-                }
-                //发送命令
-                ExecuteWithRetry(() => SerialPort.Write(message, 0, message.Length));
-                return message;
-            }
-            return null;
-        }
-
-        /// <summary>
-        /// 读取已知所有地址的所有数据
-        /// </summary>
-        /// <param name="slaveAddress"></param>
-        /// <param name="startAddress"></param>
-        /// <param name="numberOfRegisters"></param>
-        public void ReadAllData(int slaveAddress, short startAddress, short numberOfRegisters)
-        {
-            List<byte[]> bytes = new List<byte[]>();
-            bytes = ReadRegister(slaveAddress, startAddress, numberOfRegisters, true);
-            bytes = ReadPutRegister(slaveAddress, startAddress, numberOfRegisters);
-            bytes = ReadOutCoil(slaveAddress, startAddress, numberOfRegisters);
-            bytes = ReadPutCoil(slaveAddress, startAddress, numberOfRegisters);
-        }
-# region 暂存不再使用
-        /// <summary>
-        /// 读输入寄存器
-        /// </summary>
-        /// <param name="serialPort">通讯对象</param>
-        /// <param name="slaveAddress"></param>
-        /// <param name="mode"></param>
-        /// <param name="startAddress"></param>
-        /// <param name="numberOfRegisters"></param>
-        /// <returns></returns>
-        private List<byte[]> ReadPutRegister(
-             int slaveAddress, short startAddress, short numberOfRegisters)
-        {
-            byte mode;
-            byte[] ReadData = null;
-            byte[] data = null;
-            List<byte[]> bytes = new List<byte[]>();
-            if (SerialPort != null)
-            {
-                mode = 0x04;
-                data = Message.GetReadMessage(slaveAddress, mode, startAddress, numberOfRegisters);
-                //bytes.Add(data);
-                SerialPort.Write(data, 0, data.Length);
-
-                Thread.Sleep(20);
-                SerialPort.Read(ReadData, 0, SerialPort.BytesToRead);
-
-                bytes.Add(data);
-                bytes.Add(ReadData);
-                return bytes;
-            }
-            return bytes;
-        }
-        /// <summary>
-        /// 读保持型寄存器
-        /// </summary>
-        /// <param name="serialPort"></param>
-        /// <param name="slaveAddress"></param>
-        /// <param name="startAddress"></param>
-        /// <param name="numberOfRegisters"></param>
-        /// <returns></returns>
-        public List<byte[]> ReadRegister(
-             int slaveAddress, short startAddress, short numberOfRegisters, bool b)
-        {
-            byte mode;
-            byte[] ReadData = new byte[13];
-            byte[] data = null;
-            List<byte[]> bytes = new List<byte[]>();
-            mode = 0x03;
-            data = Message.GetReadMessage(slaveAddress, mode, startAddress, numberOfRegisters);
-            if (b)
-            {
-                SerialPort.Write(data, 0, data.Length);
-            }
-
-            Thread.Sleep(100);
-
-            SerialPort.Read(ReadData, 0, SerialPort.BytesToRead);
-
-            bytes.Add(data);
-            bytes.Add(ReadData);
-            return bytes;
-        }
-        /// <summary>
-        /// 读输出线圈
-        /// </summary>
-        /// <param name="serialPort"></param>
-        /// <param name="slaveAddress"></param>
-        /// <param name="startAddress"></param>
-        /// <param name="numberOfRegisters"></param>
-        /// <returns></returns>
-        public List<byte[]> ReadOutCoil(
-             int slaveAddress, short startAddress, short numberOfRegisters)
-        {
-            byte mode;
-            byte[] ReadData = null;
-            byte[] data = null;
-            List<byte[]> bytes = new List<byte[]>();
-            mode = 0x02;
-            data = Message.GetReadMessage(slaveAddress, mode, startAddress, numberOfRegisters);
-            bytes.Add(data);
-            SerialPort.Write(data, 0, data.Length);
-
-            Thread.Sleep(1000);
-            SerialPort.Read(ReadData, 0, SerialPort.BytesToRead);
-            data[1] = 0x06;
-            bytes.Add(data);
-            bytes.Add(ReadData);
-            return bytes;
-        }
-        /// <summary>
-        /// 读输入线圈
-        /// </summary>
-        /// <param name="serialPort"></param>
-        /// <param name="slaveAddress"></param>
-        /// <param name="startAddress"></param>
-        /// <param name="numberOfRegisters"></param>
-        /// <returns></returns>
-        private List<byte[]> ReadPutCoil(
-             int slaveAddress, short startAddress, short numberOfRegisters)
-        {
-            byte mode;
-            byte[] ReadData = null;
-            byte[] data = null;
-            List<byte[]> bytes = new List<byte[]>();
-            mode = 0x01;
-            data = Message.GetReadMessage(slaveAddress, mode, startAddress, numberOfRegisters);
-            bytes.Add(data);
-            SerialPort.Write(data, 0, data.Length);
-
-            Thread.Sleep(1000);
-            SerialPort.Read(ReadData, 0, SerialPort.BytesToRead);
-            data[1] = 0x06;
-            bytes.Add(data);
-            bytes.Add(ReadData);
-            return bytes;
-        }
-
-        #endregion 
-        /// <summary>
-        /// 向串口写入字符串数据
-        /// </summary>
-        /// <param name="Message"></param>
-        /// <returns></returns>
-        public bool WriteStringData(string Message)
-        {
-            if (SerialPort.IsOpen)
-            {
-                SerialPort.WriteLine(Message);
-                Thread.Sleep(200);
-                var ReadString = SerialPort.ReadExisting();
-                //SerialPort.DataReceived += ReadString;
-            }
-            else
-            {
-
-                ErrorViewModel.Errornotice("串口未连接，正在重新初始化串口 初始换完成后将重新发送", true, 2);
-                Thread.Sleep(500);
-                SerialPort = new SerialPort(this._portName, this._baudRate, this._parity, this._dataBits, this._stopBits);
-                SerialPort.Open();
-                if (SerialPort.IsOpen)
-                {
-                    SerialPort.WriteLine(Message);
-                }
-                else
-                {
-                    ErrorViewModel.Errornotice("串口打开失败，请检查硬件连接是否完好", true, 2);
-                }
-
-                return false;
-            }
-
-            return true;
-        }
-        private void ExecuteWithRetry(Action action)
-        {
-            if (!SerialPort.IsOpen)
-            {
-                throw new Exception("未连接到Modbus设备");
-            }
-
-            int attempt = 0;
-            Exception lastException = null;
-
-            while (attempt < RetryCount)
-            {
-                try
-                {
-                    action();
-                    return;
-                }
-                catch (Exception ex)
-                {
-                    lastException = ex;
-                    attempt++;
-
-                    if (attempt < RetryCount)
-                    {
-                        Thread.Sleep(100); // 等待一段时间后重试
-                    }
-                }
-            }
-
-            throw new Exception($"Modbus操作失败，重试{RetryCount}次后仍失败", lastException);
-        }
-
-
-        public void Dispose()
-        {
-            this.SerialPort?.Dispose();
-            ErrorViewModel.Errornotice("串口已关闭", false, 6);
-        }
-
-        public bool WritePlcInt32(string DBaddress, string value)
-        {
-            throw new NotImplementedException();
-        }
-
-        public bool WritePlcInt16(string DBaddress, string value)
-        {
-            throw new NotImplementedException();
-        }
-
-        public bool WritePlcByte(string DBaddress, string value)
-        {
-            throw new NotImplementedException();
-        }
-
-        public T ReadPlc<T>(T type, string address)
-        {
-            throw new NotImplementedException();
+            _rtu.Close();
+            _rtu.Dispose();
         }
     }
 }
