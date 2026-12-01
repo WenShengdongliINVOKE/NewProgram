@@ -56,19 +56,17 @@
                 </Grid.ColumnDefinitions>
 
                 <!--
-                    动画区：保留原有的两张 GIF。
-                    作用：一张做主图、一张做点缀，维持原有的趣味提示风格。
-                    目的：错误弹窗在产线上出现频率不低，纯文字容易让人麻木；
-                          保留动图是为了让操作员一眼注意到。
+                    配图区。
+                    作用：只显示一张 GIF，作为提示的视觉焦点。
+                    目的：原来同时挂两张图，两个动画一起循环播放，画面互相抢注意力，
+                          反而看不清想表达什么；留一张反而更醒目。
                 -->
-                <StackPanel Grid.Column="0" Width="110" VerticalAlignment="Center">
-                    <Image gif:ImageBehavior.RepeatBehavior="100x"
-                           gif:ImageBehavior.AnimatedSource="{Binding Path1}"
-                           Height="86" Stretch="Uniform"/>
-                    <Image gif:ImageBehavior.RepeatBehavior="100x"
-                           gif:ImageBehavior.AnimatedSource="{Binding Path2}"
-                           Height="58" Stretch="Uniform" Margin="0,8,0,0"/>
-                </StackPanel>
+                <Image Grid.Column="0"
+                       gif:ImageBehavior.RepeatBehavior="100x"
+                       gif:ImageBehavior.AnimatedSource="{Binding Path1}"
+                       Width="120" Height="140"
+                       Stretch="Uniform"
+                       VerticalAlignment="Center"/>
 
                 <!--
                     文字区。

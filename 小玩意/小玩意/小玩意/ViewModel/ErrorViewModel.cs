@@ -28,11 +28,6 @@ namespace 小玩意.ViewModel
         /// <summary>主配图路径</summary>
         public string Path1 { get => _path1; set => SetProperty(ref _path1, value); }
 
-        private static string _path2 = string.Empty;
-
-        /// <summary>次配图路径；为空时界面不显示第二张图</summary>
-        public string Path2 { get => _path2; set => SetProperty(ref _path2, value); }
-
         private static string _errorText = string.Empty;
 
         /// <summary>提示正文</summary>
@@ -71,46 +66,16 @@ namespace 小玩意.ViewModel
 
         /// <summary>
         /// 按等级挑选配图。
-        /// 作用：给主图与次图各选一个 GIF。
-        /// 目的：等级越高配图越"急"，操作员不看文字也能判断严重程度；
-        ///      没有配对图的等级只保留主图，把次图置空，
-        ///      而不是留一个指向目录的无效路径（原来填的是 "GIF\\"，会渲染成空白占位）。
+        /// 作用：给提示框选一张 GIF。
+        /// 目的：1~4 级是"出问题"类的提示，用哭脸图更贴切；其余等级用轻松一些的图。
+        ///      原实现给每个等级还配了第二张图，但两张动画同时循环会互相抢注意力，
+        ///      界面已改为只显示一张，这里同步去掉多余的路径设置。
         /// </summary>
         private static void SetGIFWindow(int number)
         {
-            _path1 = Gif("提可乐.gif");
-            _path2 = string.Empty;
-
-            switch (number)
-            {
-                case 1:
-                    _path1 = Gif("边哭边吃橘子.gif");
-                    _path2 = Gif("搞点欧润菊吃吃.gif");
-                    break;
-                case 2:
-                    _path1 = Gif("边哭边吃橘子.gif");
-                    _path2 = Gif("踹手手.gif");
-                    break;
-                case 3:
-                    _path1 = Gif("边哭边吃橘子.gif");
-                    _path2 = Gif("哭着拿橘子.gif");
-                    break;
-                case 4:
-                    _path1 = Gif("边哭边吃橘子.gif");
-                    _path2 = Gif("两只手抓.gif");
-                    break;
-                case 6:
-                    _path1 = Gif("提可乐.gif");
-                    _path2 = Gif("两只手抓.gif");
-                    break;
-                case 7:
-                    _path1 = Gif("提可乐.gif");
-                    _path2 = Gif("搞点欧润菊吃吃.gif");
-                    break;
-                default:
-                    // 5、8、9 及未定义等级只显示主图，次图留空
-                    break;
-            }
+            _path1 = number is >= 1 and <= 4
+                ? Gif("边哭边吃橘子.gif")
+                : Gif("提可乐.gif");
         }
 
         /// <summary>拼出 GIF 的完整路径</summary>
