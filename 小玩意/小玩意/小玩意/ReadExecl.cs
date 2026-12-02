@@ -44,117 +44,43 @@ namespace 小玩意
 
             try
             {
-                FileInfo fileInfo = new FileInfo(filePath);
-
-
-                if (!System.IO.File.Exists(filePath))
+                if (!File.Exists(filePath))
                 {
-                    ErrorViewModel.Errornotice("文件不存在", true, 1);
+                    ErrorViewModel.Errornotice("配置文件不存在，请检查 ini\\配置文件.xlsx", true, 1);
                     return null;
                 }
-                //读取Sheet1的数据
-                using (var workbook = new XLWorkbook(filePath))
+
+                // 作用：一次打开工作簿，三张表依次读完。
+                // 目的：原来每张表各 new 一个 XLWorkbook，同一个文件被打开三次，
+                //      既慢，也容易在文件正被保存时读到不一致的内容。
+                using var workbook = new XLWorkbook(filePath);
+
+                // 设备表：设备名称 / 设备类别 / 连接方式 / 设备IP / CPU 型号 / 品牌 / 端口号 / 串口号 / 波特率 / 是否连接
+                foreach (string[] v in ReadSheetRows(workbook, 1, 10))
                 {
-                    // 获取第一个工作表（也可以按名称：workbook.Worksheet("Sheet1")）
-                    var worksheet = workbook.Worksheet(1);
-
-                    // 读取第一行作为标题
-                    var headerRow = worksheet.Row(1); // 第1行是标题
-                    var headers = new List<string>();
-
-                    // 遍历第一行所有有内容的单元格，提取标题
-                    foreach (var cell in headerRow.CellsUsed())
-                    {
-                        headers.Add(cell.Value.ToString().Trim());
-                    }
-
-                    if (headers.Count == 0)
-                    {
-                        ErrorViewModel.Errornotice("❌ 第一行（标题行）为空，无法解析列名。", true, 1);
-                        return null;
-                    }
-
-                    // 从第二行开始读取数据
-                    var dataRows = worksheet.RowsUsed().Skip(1); // 跳过标题行
-
-                    int rowIndex = 2; // 从 Excel 的第2行开始
-                    foreach (var row in dataRows)
-                    {
-                        //Console.WriteLine($"📌 第 {rowIndex} 行数据：");
-                        // 9 列：设备名称 / 连接方式 / 设备IP / 设备类型 / 设备型号 / 端口号 / 串口号 / 波特率 / 是否连接
-                        rowData.Sheet1.Add((Text(row, 1), Text(row, 2), Text(row, 3), Text(row, 4),
-                                            Text(row, 5), Text(row, 6), Text(row, 7), Text(row, 8),
-                                            Text(row, 9)));
-
-                        rowIndex++;
-                    }
+                    rowData.Sheet1.Add((v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9]));
                 }
-                //读取Sheet2的数据
-                using (var workbook = new XLWorkbook(filePath))
+
+                // 变量表：设备名称 / 变量名称 / 数据类型 / DB地址 / 设备型号
+                foreach (string[] v in ReadSheetRows(workbook, 2, 5))
                 {
-                    // 获取第二个工作表（也可以按名称：workbook.Worksheet("Sheet1")）
-                    var worksheet = workbook.Worksheet(2);
-
-                    // 读取第一行作为标题
-                    var headerRow = worksheet.Row(1); // 第1行是标题
-                    var headers = new List<string>();
-
-                    // 遍历第一行所有有内容的单元格，提取标题
-                    foreach (var cell in headerRow.CellsUsed())
-                    {
-                        headers.Add(cell.Value.ToString().Trim());
-                    }
-
-                    if (headers.Count == 0)
-                    {
-                        ErrorViewModel.Errornotice("❌ 第一行（标题行）为空，无法解析列名。", true, 1);
-                        return null;
-                    }
-
-                    // 从第二行开始读取数据
-                    var dataRows = worksheet.RowsUsed().Skip(1); // 跳过标题行
-
-                    int rowIndex = 2; // 从 Excel 的第2行开始
-                    foreach (var row in dataRows)
-                    {
-                        //Console.WriteLine($"📌 第 {rowIndex} 行数据：");
-                        // 5 列：设备名称 / 变量名称 / 数据类型 / DB地址 / 设备型号
-                        // 设备名称放第一列，是因为它要作为「哪些点位属于哪台设备」的分组键，
-                        // 放在中间列时上层只能拿到一串子列表，无法判断归属。
-                        rowData.Sheet2.Add(new Tuple<string, string, string, string, string>(
-                            Text(row, 1), Text(row, 2), Text(row, 3), Text(row, 4), Text(row, 5)));
-
-                        rowIndex++;
-                    }
+                    rowData.Sheet2.Add(new Tuple<string, string, string, string, string>(v[0], v[1], v[2], v[3], v[4]));
                 }
-                // 读取Sheet3：机器人点位
-                // 作用：机器人点位按「机器人名称」归属，名称与扫描结果里的控制器名对应。
-                // 目的：原先这段整块被注释掉，InitDevice 遍历 Sheet3 拿到的永远是空表，
-                //      界面上的机器人点位区一直空着——看起来像功能没做，其实是数据没读进来。
-                // 说明：表头只有 4 列（机器人名称 / 数据名称 / 数据类型 / 所属程序），
-                //      第 5 列补空串，以适配 Sheet3 的五元组结构。
-                using (var workbook = new XLWorkbook(filePath))
+
+                // 机器人点位表：机器人名称 / 数据名称 / 数据类型 / 所属程序（第 5 列补空，适配五元组）
+                foreach (string[] v in ReadSheetRows(workbook, 3, 4))
                 {
-                    var worksheet = workbook.Worksheet(3);
-                    var dataRows = worksheet.RowsUsed().Skip(1);
+                    if (string.IsNullOrWhiteSpace(v[0])) continue;
 
-                    foreach (var row in dataRows)
-                    {
-                        string robotName = Text(row, 1);
-
-                        // 机器人名称为空的行无法归属到具体设备，跳过而不是塞给某个默认机器人
-                        if (string.IsNullOrWhiteSpace(robotName)) continue;
-
-                        rowData.Sheet3.Add(new Tuple<string, string, string, string, string>(
-                            robotName, Text(row, 2), Text(row, 3), Text(row, 4), string.Empty));
-                    }
+                    rowData.Sheet3.Add(new Tuple<string, string, string, string, string>(v[0], v[1], v[2], v[3], string.Empty));
                 }
 
                 return rowData;
             }
-            catch
+            catch (Exception ex)
             {
-                ErrorViewModel.Errornotice("文件已被占用或损坏请检查文件", true, 1);
+                logger.Error(ex, "读取配置文件失败");
+                ErrorViewModel.Errornotice("配置文件已被占用或损坏，请关闭 Excel 后重试", true, 1);
                 return rowData;
             }
         }
@@ -170,6 +96,50 @@ namespace 小玩意
         /// <param name="column">列序号，从 1 开始</param>
         private static string Text(IXLRow row, int column)
             => row.Cell(column).IsEmpty() ? string.Empty : row.Cell(column).Value.ToString().Trim();
+
+        /// <summary>
+        /// 读取一张工作表的数据行（自动跳过第一行表头）。
+        /// 作用：按指定列数把每一行转成字符串数组。
+        /// 目的：三张表的读取逻辑本来完全一样，原先各写一遍（外加四段注释掉的副本），
+        ///      想加一列或改一处规则就要同步改三处，很容易漏。
+        ///      抽成一个方法后，新增一张表只是多调一次，列数由调用方声明。
+        /// 说明：工作表不存在时返回空列表而不是抛异常——
+        ///      表被删或顺序被改时，界面显示"没有数据"比弹一个异常更容易理解。
+        /// </summary>
+        /// <param name="workbook">已打开的工作簿</param>
+        /// <param name="sheetIndex">工作表序号，从 1 开始</param>
+        /// <param name="columnCount">要读取的列数</param>
+        /// <returns>每一行的内容，按列顺序排列</returns>
+        private static List<string[]> ReadSheetRows(XLWorkbook workbook, int sheetIndex, int columnCount)
+        {
+            var rows = new List<string[]>();
+
+            IXLWorksheet worksheet;
+            try
+            {
+                worksheet = workbook.Worksheet(sheetIndex);
+            }
+            catch
+            {
+                return rows;
+            }
+
+            // RowsUsed 只返回有内容的行，Skip(1) 跳过表头；
+            // 表头之外的空行本来就不会被返回，这里不用再额外判空
+            foreach (IXLRow row in worksheet.RowsUsed().Skip(1))
+            {
+                var values = new string[columnCount];
+
+                for (int i = 0; i < columnCount; i++)
+                {
+                    values[i] = Text(row, i + 1);
+                }
+
+                rows.Add(values);
+            }
+
+            return rows;
+        }
 
         public static void WriteDataXlsx(SaveModel value)
         {

@@ -90,6 +90,28 @@ namespace 小玩意
                 ? pairs
                 : new List<Tuple<string, PlcDataType, string>>();
         }
+
+        /// <summary>
+        /// 按机器人名称取点位定义。
+        /// 作用：从变量表第 3 张表的配置里筛出属于该机器人的点位。
+        /// 目的：机器人点位按「机器人名称」归属，而名称只有扫描之后才知道，
+        ///      所以不能像 PLC 那样在启动时一次分好组，只能连上之后再按名称筛。
+        /// 说明：名称比较忽略大小写——扫描得到的控制器名与手填到 Excel 里的写法
+        ///      经常在大小写上不一致（ABB_Robot1 / abb_robot1），严格比较会一条都匹配不上。
+        /// </summary>
+        /// <param name="robotName">机器人控制器名称</param>
+        /// <returns>点位定义列表（机器人名称 / 数据名称 / 数据类型 / 所属程序），未配置时为空</returns>
+        public static List<Tuple<string, string, string, string>> GetAbbValuePairs(string? robotName)
+        {
+            if (string.IsNullOrWhiteSpace(robotName))
+            {
+                return new List<Tuple<string, string, string, string>>();
+            }
+
+            return AbbValuePairs
+                .Where(p => string.Equals(p.Item1, robotName, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+        }
         /// <summary>
         /// 初始化所有配置信息
         /// </summary>
@@ -143,6 +165,7 @@ namespace 小玩意
                 DeviceModels.Add(new S7Model()
                 {
                     S7Address = item.Ip,
+                    Category = NormalizeCategory(item.Category),
                     S7Rack = 0,
                     S7Slot = 0,
                     CpuType = CpuType.S71200,
@@ -267,6 +290,23 @@ namespace 小玩意
         /// <returns>是否为 TRUE</returns>
         private static bool IsTrue(string? value)
             => !string.IsNullOrWhiteSpace(value) && value.Trim().ToUpperInvariant() == "TRUE";
+
+        /// <summary>
+        /// 归一化设备类别。
+        /// 作用：把配置里的类别文本收敛成「PLC」与「其他」两种取值。
+        /// 目的：这一列是人手填的，写法不可控（plc / PLC / Plc 都见过），
+        ///      直接按原值分组会在导航里分出好几个看起来一模一样的组。
+        ///      无法识别或留空时归入「其他」——宁可归错组，也不能让设备从界面上消失，
+        ///      否则现场只会看到"少了一台设备"，却看不出是类别没填。
+        /// </summary>
+        /// <param name="value">配置单元格原文</param>
+        /// <returns>PLC 或 其他</returns>
+        private static string NormalizeCategory(string? value)
+        {
+            string normalized = value?.Trim().ToUpperInvariant() ?? string.Empty;
+
+            return normalized.Contains("PLC") ? "PLC" : "其他";
+        }
 
 
 

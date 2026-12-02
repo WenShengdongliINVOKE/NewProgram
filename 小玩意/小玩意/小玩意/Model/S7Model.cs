@@ -25,6 +25,16 @@ namespace 小玩意.Model
         /// <summary>设备 IP 地址（以太网类协议使用）</summary>
         public string? S7Address { get; set; }
 
+        /// <summary>
+        /// 设备类别，对应设备表第 2 列，取值 PLC / 其他。
+        /// 作用：界面左侧按这个字段把设备分组，不再按品牌拆导航。
+        /// 目的：品牌只说明"哪家的设备"，真正决定怎么连的是协议；
+        ///      按品牌分组会让同一类设备分散在多个节点下，现场找一台机器要先想它是什么牌子。
+        ///      按类别分组则与操作员的实际认知一致：这是台 PLC，那是一台其他设备。
+        /// 说明：留空或写无法识别的值时归入「其他」，不会因为漏填而让设备从界面消失。
+        /// </summary>
+        public string Category { get; set; } = "其他";
+
         /// <summary>机架号，默认 0（仅西门子使用）</summary>
         public short S7Rack { get; set; } = 0;
 

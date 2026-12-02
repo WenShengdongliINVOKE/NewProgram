@@ -72,13 +72,18 @@ namespace 小玩意.ViewModel
         /// PLC设备信息集合 这里配置了多少个就代表实际有多少个PLC设备
         /// </summary>
         public List<S7Model>? S7Models = new List<S7Model>();
+
         /// <summary>
-        /// PLC 通讯对象集合。
-        /// 作用：按配置里的设备数量实例化通讯对象，供点位读取按地址查找。
-        /// 目的：类型用接口而不是具体的 Siemens——这样接三菱、松下时
-        ///      不必再复制一份同样的集合和查找逻辑，LINQ 按 Address 筛出来就能直接调同一套方法。
+        /// 连接池。
+        /// 作用：所有已建立的通讯对象都放在这里，按地址查询。
+        /// 目的：原来这些对象存在本类的一个 List 里，而读取循环读的却是
+        ///      ConnectDeviceViewModel 的 public static 集合——两处不是同一份数据，
+        ///      PlcMessagePage 上点「连接」写进本地列表，读取循环永远看不到，
+        ///      表现为"点了连接但点位还是未连接"。
+        ///      统一走连接池之后，写入与读取操作的是同一个集合，
+        ///      依赖关系也从"读另一个视图模型的静态字段"变成构造参数。
         /// </summary>
-        public List<IPlccommiunctionCommand>? _siemens = new List<IPlccommiunctionCommand>();
+        private readonly PlcConnectionPool _pool;
 
         /// <summary>
         /// 这里是一个二维集合 外层List代表PLC设备数量 内层List代表每个PLC设备下的所有的地址的 名称  数据类型 地址 当前值
@@ -107,9 +112,9 @@ namespace 小玩意.ViewModel
         ///      设备列表里会同时出现三菱和松下的机器，操作员无法判断该点哪一台。
         /// 为空表示不过滤，列出全部设备（独立页面 PlcMessagePage 用这种模式）。
         /// </summary>
-        private string? _brandKey;
+        private string? _category;
 
-        public S7CommViewModel(string? brandKey = null)
+        public S7CommViewModel(string? category = null, PlcConnectionPool? pool = null)
         {
             // 作用：先保证配置已加载。
             // 目的：本页可能先于「连接设备」页被打开（例如直接进 PLC 信息页），
@@ -117,7 +122,10 @@ namespace 小玩意.ViewModel
             //      界面一片空白却没有任何提示。EnsureLoaded 是幂等的，重复调用无副作用。
             InitDevice.EnsureLoaded();
 
-            _brandKey = brandKey;
+            // 连接池由外部注入；不传时用全局共享实例（PlcMessagePage 等独立入口走这条）
+            _pool = pool ?? PlcConnectionPool.Shared;
+
+            _category = category;
 
             ConnCommand = new RelayCommand(S7ConnCommand);
           
@@ -135,16 +143,15 @@ namespace 小玩意.ViewModel
         /// </summary>
         private void GetPlcDevice()
         {
-            // 作用：按品牌过滤配置里读出来的设备，再装进界面集合。
-            // 目的：原代码为每个设备 new 了一个只赋值 IP / 机架 / 槽号 / CPU 型号的新对象，
-            //      把设备名称、型号、端口、串口号全丢了，所以界面上既看不到设备名也看不到型号；
-            //      同时也没有按品牌筛选，选西门子时会把其他品牌的设备一并列出来。
+            // 作用：按设备类别筛选配置里读出来的设备，再装进界面集合。
+            // 目的：导航已从「按品牌」改成「按设备类别」，这里跟着改成类别匹配。
+            //      用相等而不是包含，是因为类别只有 PLC / 其他 两种取值，
+            //      包含匹配会把"非PLC"之类的写法也误判成 PLC。
             IEnumerable<S7Model> source = InitDevice.DeviceModels ?? new List<S7Model>();
 
-            if (!string.IsNullOrWhiteSpace(_brandKey))
+            if (!string.IsNullOrWhiteSpace(_category))
             {
-                source = source.Where(d =>
-                    d.DeviceBrand?.Contains(_brandKey, StringComparison.OrdinalIgnoreCase) == true);
+                source = source.Where(d => d.Category == _category);
             }
 
             MyDevice = new ObservableCollection<PlcDeviceItem>(source.Select(d => new PlcDeviceItem(d)));
@@ -165,8 +172,7 @@ namespace 小玩意.ViewModel
         /// </summary>
         private void RefreshConnectionStates()
         {
-            IPlccommiunctionCommand[] commands = ConnectDeviceViewModel._siemens?.ToArray()
-                ?? Array.Empty<IPlccommiunctionCommand>();
+            IPlccommiunctionCommand[] commands = _pool.Snapshot();
 
             PlcDeviceItem[] devices = MyDevice?.ToArray() ?? Array.Empty<PlcDeviceItem>();
 
@@ -185,9 +191,8 @@ namespace 小玩意.ViewModel
             // 作用：把建连放到线程池，并显式丢弃返回的 Task。
             // 目的：原来写的是 Task.Factory.StartNew(async () => {...})，而 lambda 里根本没有 await，
             //      编译器会包成 Task<Task>——异常留在内层 Task 上，没有人观察，出错等于静默丢弃。
-            // 注意：本方法写入的是本实例自己的 _siemens，而点位读取用的是
-            //      ConnectDeviceViewModel._siemens（静态），两者不是同一个集合。
-            //      这是历史遗留的不一致，目前只有 PlcMessagePage 用到本命令，暂不改动行为。
+            // 说明：连接写入共享的连接池，因此本命令建立的连接同样能被读取循环看到，
+            //      不再有"写本地列表、读另一个视图模型静态字段"的不一致。
             _ = Task.Run(() =>
             {
                 try
@@ -198,7 +203,8 @@ namespace 小玩意.ViewModel
                         {
                             // 构造函数已经把这些参数全部赋过值，原来的对象初始化器是在重复赋值；
                             // 其中 _address 已改为基类的 Address 属性，初始化器里不能再写。
-                            _siemens.Add(new Siemens(item.CpuType, item.S7Address, item.S7Rack, item.S7Slot));
+                            // Replace 会先移除同地址的旧实例，避免反复连接堆出多条会话
+                            _pool.Replace(item.S7Address, new Siemens(item.CpuType, item.S7Address, item.S7Rack, item.S7Slot));
                         }
                     }
                     else
@@ -263,11 +269,10 @@ namespace 小玩意.ViewModel
 
                         if (pairs.Count > 0)
                         {
-                            // 作用：按地址从接口集合里筛出当前设备对应的通讯实例。
-                            // 目的：集合类型是 IPlccommiunctionCommand，用 Address 属性筛选即可，
+                            // 作用：按地址从连接池里取当前设备对应的通讯实例。
+                            // 目的：池内元素类型是 IPlccommiunctionCommand，用 Address 查询即可，
                             //      不必转回 Siemens 去读私有字段——这正是这层契约存在的意义。
-                            IPlccommiunctionCommand? target = ConnectDeviceViewModel._siemens?
-                                .FirstOrDefault(o => o.Address == SelectedSide.Ip);
+                            IPlccommiunctionCommand? target = _pool.FindByAddress(SelectedSide.Ip);
 
                             List<S7ValueModel> readValues;
 

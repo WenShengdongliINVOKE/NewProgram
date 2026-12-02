@@ -6,8 +6,8 @@ namespace 小玩意.ViewModel
     /// <summary>
     /// 左侧导航树中的一个节点。
     /// 作用：同时充当「分组标题」和「品牌条目」两种角色，供 TreeView 直接绑定。
-    /// 目的：导航内容由数据驱动（品牌清单来自反射扫描 IPlcCommunicationModel 实现类），
-    ///      界面只负责画，以后新增品牌不必再改 XAML。
+    /// 目的：导航内容由配置表驱动（按「设备类别」列分组），
+    ///      界面只负责画，以后增删设备不必再改 XAML。
     /// </summary>
     public class DeviceNavItem : ObservableObject
     {
@@ -34,10 +34,12 @@ namespace 小玩意.ViewModel
         public string Protocol { get; init; } = string.Empty;
 
         /// <summary>
-        /// 对应的品牌信息，仅 Kind 为 Plc 时有值。
-        /// 作用：右侧面板据此判断该品牌有没有通讯实现、要不要显示连接按钮。
+        /// 该节点对应的设备类别（仅分组节点使用），如 PLC / 其他。
+        /// 作用：选中分组后，右侧据此筛选出该类别下的全部设备。
+        /// 目的：导航从「按品牌分组」改成「按设备类别分组」之后，
+        ///      分组节点本身就成了右侧内容的入口，需要携带自己的类别。
         /// </summary>
-        public PlcBrandInfo? Brand { get; init; }
+        public string? Category { get; init; }
 
         /// <summary>子节点。分组节点用它装品牌条目</summary>
         public ObservableCollection<DeviceNavItem> Children { get; } = new();
@@ -82,7 +84,7 @@ namespace 小玩意.ViewModel
         /// <summary>分组标题，本身不可作为设备打开</summary>
         Group = 0,
 
-        /// <summary>PLC 品牌，对应一个 IPlcCommunicationModel 实现类</summary>
+        /// <summary>早期按品牌分组的节点类型，已不再生成（保留枚举值避免影响序列化数值）</summary>
         Plc = 1,
 
         /// <summary>机器人设备</summary>

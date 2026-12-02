@@ -238,10 +238,108 @@ namespace 小玩意.ViewModel
                     IsConnecting = false;
                     IsConnected = ok;
                     StatusText = ok
-                        ? $"已连接 {target.Name}，可以开始读写 RAPID 变量"
+                        ? $"已连接 {target.Name}，开始读取点位"
                         : $"连接 {target.Name} 失败：请确认控制器在线、且上位机有访问权限（详见日志）";
                 });
+
+                // 连接成功才开始轮询：没连上时读只会不断抛异常刷日志
+                if (ok) StartPointPolling();
             });
+        }
+
+        #endregion
+
+        #region 点位轮询
+
+        /// <summary>
+        /// 是否正在轮询点位。
+        /// 作用：控制后台循环的退出。
+        /// 目的：页面切走后必须能停下来，否则每进一次机器人页就多一条循环，
+        ///      几条循环同时读同一个控制器，值会来回跳，控制器侧也会被读请求堆满。
+        /// </summary>
+        private volatile bool _pointPolling;
+
+        /// <summary>
+        /// 启动点位轮询。
+        /// 作用：后台每 500ms 读一次当前机器人的点位，结果推回界面。
+        /// 目的：机器人点位按「机器人名称」归属，要等扫描并连接之后才知道读哪一台，
+        ///      所以轮询必须在连接成功之后启动，而不是像 PLC 那样在页面构造时就开始。
+        /// 说明：点位来自变量表第 3 张表；没配点位时循环仍在跑但只是空转，
+        ///      间隔拉长到 1 秒，避免完全没有意义的高频唤醒。
+        /// </summary>
+        private void StartPointPolling()
+        {
+            if (_pointPolling) return;
+
+            _pointPolling = true;
+
+            _ = Task.Run(async () =>
+            {
+                while (_pointPolling)
+                {
+                    try
+                    {
+                        AbbRobotModel? robot = SelectedSide;
+
+                        if (robot is null || !IsConnected)
+                        {
+                            await Task.Delay(500);
+                            continue;
+                        }
+
+                        List<Tuple<string, string, string, string>> points =
+                            InitDevice.GetAbbValuePairs(robot.Name);
+
+                        if (points.Count == 0)
+                        {
+                            // 没配点位就不用频繁唤醒，但也不能退出循环——
+                            // 操作员可能刚在 Excel 里补了配置并重新连接
+                            await Task.Delay(1000);
+                            continue;
+                        }
+
+                        List<AbbRobotValueModel> values = _robot.ReadPoints(points);
+
+                        Application.Current?.Dispatcher.Invoke(() =>
+                        {
+                            AbbRobotValueModels.Clear();
+                            foreach (AbbRobotValueModel v in values)
+                            {
+                                AbbRobotValueModels.Add(v);
+                            }
+                        });
+                    }
+                    catch (Exception ex)
+                    {
+                        // 常驻循环里只记日志不弹窗：掉线时会每轮失败一次，弹窗会堆满屏幕
+                        logger.Error(ex, "读取机器人点位出错");
+                    }
+
+                    await Task.Delay(500);
+                }
+            });
+        }
+
+        /// <summary>
+        /// 停止点位轮询。
+        /// 作用：置位标志，循环在下一轮检查时退出，并清空列表。
+        /// 目的：页面被切走时调用；MainWindow 缓存页面实例，不主动停就会一直读下去。
+        /// </summary>
+        public void Stop()
+        {
+            _pointPolling = false;
+            AbbRobotValueModels.Clear();
+        }
+
+        /// <summary>
+        /// 页面重新显示时恢复轮询。
+        /// 作用：已连接的状态下重新把循环拉起来。
+        /// 目的：页面被 MainWindow 缓存，切走时 Stop、切回来时不会自动重连，
+        ///      这里只恢复读取，不重新建立会话（会话本身没断，断的是读取循环）。
+        /// </summary>
+        public void Resume()
+        {
+            if (IsConnected) StartPointPolling();
         }
 
         #endregion

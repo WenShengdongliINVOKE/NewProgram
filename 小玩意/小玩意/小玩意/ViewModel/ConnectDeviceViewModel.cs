@@ -6,7 +6,6 @@ using System.Windows;
 using System.Windows.Input;
 using 小玩意.Comm;
 using 小玩意.Model;
-using 小玩意.PlcModel;
 
 namespace 小玩意.ViewModel
 {
@@ -21,13 +20,14 @@ namespace 小玩意.ViewModel
         private static readonly Logger logger = LogManager.GetCurrentClassLogger();
 
         /// <summary>
-        /// 已建立的 PLC 连接实例。
+        /// 已建立的 PLC 连接实例，由连接池统一持有。
         /// 作用：保存连接对象，供页面切换后继续使用。
-        /// 目的：S7CommViewModel 会读取这个静态列表来刷新点位，改成实例字段会导致那边拿不到数据。
-        ///      类型用接口而不是 Siemens：接三菱、松下时可以直接往同一个集合里加，
-        ///      读取方按 Address 筛出目标对象即可，不必为每个品牌再复制一份集合与查找逻辑。
+        /// 目的：这里原来是一个 public static 字段，S7CommViewModel 直接读它来刷新点位——
+        ///      两个视图模型靠一个可写的静态字段通信，既没有归属（谁创建、谁释放不清楚），
+        ///      也让"必须先打开本页"成了隐式前提。
+        ///      改成显式服务后，依赖通过构造参数传给详情模型，读写都在同一个受锁保护的集合里。
         /// </summary>
-        public static List<IPlccommiunctionCommand>? _siemens = new List<IPlccommiunctionCommand>();
+        private readonly PlcConnectionPool _pool;
 
         /// <summary>左侧导航的三个分组</summary>
         public ObservableCollection<DeviceNavItem> NavGroups { get; } = new();
@@ -58,6 +58,12 @@ namespace 小玩意.ViewModel
             // 目的：加载责任已移到 InitDevice.EnsureLoaded，
             //      这样其他页面（如 PLC 信息页）先打开时也能拿到设备，不再依赖本页先被创建。
             InitDevice.EnsureLoaded();
+
+            // 作用：取全局共享的连接池。
+            // 目的：连接设备页建好的连接，详情面板要能按地址查到；
+            //      两处用同一个池实例，读写的才是同一份数据。
+            _pool = PlcConnectionPool.Shared;
+
             BuildNavigation();
 
             // 作用：页面初始化完成后立即按配置自动连接。
@@ -70,7 +76,7 @@ namespace 小玩意.ViewModel
             //      整块「PLC 详细信息」区域处于 Collapsed 状态，看到的就是一片空白，
             //      很容易误以为点位没有加载——实际上要先点一下左侧品牌才会出现。
             //      连接已经改为后台自动进行，这里同步选中默认品牌，进页面就能看到设备与点位。
-            SelectDefaultBrand();
+            SelectDefaultCategory();
 
             logger.Info("连接设备页初始化完成");
         }
@@ -78,16 +84,14 @@ namespace 小玩意.ViewModel
         /// <summary>
         /// 默认选中导航里的第一个 PLC 品牌。
         /// 作用：把右侧详情面板直接撑开，省掉用户先去左侧点一下的动作。
-        /// 目的：默认项必须落在 PLC 品牌上而不是分组节点——分组节点只会显示一句说明，
-        ///      不会创建详情模型，等于没选中。
+        /// 目的：默认项必须落在「带设备类别的分组」上——机器人节点不携带类别，
+        ///      选中它不会创建详情模型，右侧只会显示一句提示。
         /// </summary>
-        private void SelectDefaultBrand()
+        private void SelectDefaultCategory()
         {
-            DeviceNavItem? firstPlc = NavGroups
-                .SelectMany(group => group.Children)
-                .FirstOrDefault(child => child.Kind == DeviceNavKind.Plc);
+            DeviceNavItem? first = NavGroups.FirstOrDefault(n => n.Category is not null);
 
-            if (firstPlc is not null) SelectedItem = firstPlc;
+            if (first is not null) SelectedItem = first;
         }
 
         #region 右侧面板的派生属性
@@ -106,26 +110,16 @@ namespace 小玩意.ViewModel
         /// <summary>导航徽标文字，右侧面板顶部也复用一个，保持视觉一致</summary>
         public string SelectedBadge => SelectedItem?.Badge ?? "--";
 
-        /// <summary>选中的是不是 PLC 品牌（决定「连接」按钮是否可用）</summary>
-        public bool IsPlcSelected => SelectedItem?.Kind == DeviceNavKind.Plc;
+        /// <summary>
+        /// 选中的是不是一个带设备类别的分组（PLC 设备 / 其他设备）。
+        /// 作用：决定右侧是否展开设备清单与点位。
+        /// 目的：导航改成按类别组织之后，"选中项"就是类别分组本身；
+        ///      原来判断的是"选中了某个 PLC 品牌"，那个维度已经不存在了。
+        /// </summary>
+        public bool IsDeviceCategorySelected => SelectedItem is { Kind: DeviceNavKind.Group, Category: not null };
 
         /// <summary>选中的是分组标题</summary>
         public bool IsGroupSelected => SelectedItem?.Kind == DeviceNavKind.Group;
-
-        /// <summary>
-        /// 该品牌是否已有通讯实现。
-        /// 作用：控制右侧面板显示「可以连接」还是「通讯类待实现」。
-        /// </summary>
-        public bool HasCommunicationImpl => SelectedItem?.Brand?.HasCommunicationImpl == true;
-
-        public string ImplementationText => SelectedItem switch
-        {
-            { Kind: DeviceNavKind.Group } => "分组",
-            { Brand.HasCommunicationImpl: true } => "通讯类已实现",
-            { Kind: DeviceNavKind.Plc } => "通讯类待实现",
-            { Kind: DeviceNavKind.Robot } => "由 RobotStudio SDK 提供",
-            _ => "通用通讯"
-        };
 
         private string _connectionStateText = "未连接";
 
@@ -250,52 +244,45 @@ namespace 小玩意.ViewModel
             ? device.BaudRate.ToString() : "未使用";
 
         /// <summary>
-        /// 刷新协议与连接参数。
-        /// 作用：按当前选中的品牌找出对应设备，识别协议并填充参数。
-        /// 目的：把「配置表里怎么写的」到「界面显示什么」这段映射收在一处，
-        ///      选中项一变就重算；否则这段判断会散落在多个 Setter 里，容易不同步。
+        /// 刷新右侧的协议摘要。
+        /// 作用：按当前选中的设备类别，统计该类别的设备台数与涉及到的协议。
+        /// 目的：原来这里按"品牌"找设备、再把协议预填进下拉框，供操作员手动改。
+        ///      现在连接方式已经在配置表里写明协议，且连接是自动发起的，手动选协议没有意义；
+        ///      导航也不再按品牌组织，所以改成只做统计展示。
+        /// 说明：一个类别下可能混着多种协议（例如 PLC 组里既有 S7 也有 ModbusTCP），
+        ///      所以这里做去重统计，而不是取第一台设备代表整组——那会显示成"全组都是 S7"。
         /// </summary>
         private void RefreshProtocolPanel()
         {
+            // 参数区不再指向某台具体设备：类别下有多台，用第一台代表会误导
             CurrentDevice = null;
 
-            if (!IsPlcSelected || SelectedItem?.Brand is not { } brand)
+            if (SelectedItem is not { Category: { } category })
             {
                 ApplyProtocolFilter(null);
-                DetectedProtocolText = IsPlcSelected ? "该品牌暂无设备配置" : "未选择 PLC 设备";
+                DetectedProtocolText = "选择一个设备类别查看该类别下的设备";
                 return;
             }
 
-            // 品牌类名去掉 Plc 后缀正好是配置表里的型号写法，如 SiemensPlc → Siemens
-            string brandKey = brand.ModelType.Name.Replace("Plc", string.Empty, StringComparison.Ordinal);
+            ApplyProtocolFilter(null);
 
-            // 先把下拉收窄到本品牌：专属协议在前、公有协议在后
-            ApplyProtocolFilter(brandKey);
-
-            List<S7Model>? matched = InitDevice.DeviceModels?
-                .Where(d => d.DeviceBrand?.Contains(brandKey, StringComparison.OrdinalIgnoreCase) == true)
+            List<S7Model> devices = (InitDevice.DeviceModels ?? new List<S7Model>())
+                .Where(d => d.Category == category)
                 .ToList();
 
-            if (matched is null || matched.Count == 0)
+            if (devices.Count == 0)
             {
-                DetectedProtocolText = $"配置文件中没有「{brand.DisplayName}」的设备";
+                DetectedProtocolText = $"没有类别为「{category}」的设备";
                 return;
             }
 
-            CurrentDevice = matched[0];
+            string protocols = string.Join("、", devices
+                .Select(d => ProtocolCatalog.GetDisplayName(ProtocolCatalog.Detect(d)))
+                .Distinct());
 
-            CommProtocol detected = ProtocolCatalog.Detect(CurrentDevice);
-
-            // 识别结果若不在本品牌可选范围内（例如配置里型号写错、品牌对不上），
-            // 退回列表第一项，避免下拉框变成空白、让人以为没有可用协议
-            CurrentProtocol = Protocols.FirstOrDefault(p => p.Protocol == detected)
-                              ?? Protocols.FirstOrDefault();
-
-            string detectedName = ProtocolCatalog.GetDisplayName(detected);
-            DetectedProtocolText = matched.Count > 1
-                ? $"配置文件识别：{detectedName}（共 {matched.Count} 台，显示第 1 台）"
-                : $"配置文件识别：{detectedName}";
+            DetectedProtocolText = $"{devices.Count} 台设备 · 协议：{protocols}";
         }
+
 
         /// <summary>
         /// 按品牌重建协议下拉的内容。
@@ -324,99 +311,54 @@ namespace 小玩意.ViewModel
         /// <summary>
         /// 构建左侧导航树。
         /// 作用：把 PLC 品牌、机器人、通用通讯三类内容装进三个可展开的分组。
-        /// 目的：品牌清单来自 PlcBrandCatalog 的反射结果，所以这里不需要写死任何品牌名，
+        /// 目的：分组来自配置表的「设备类别」列，所以这里不需要写死任何设备名，
         ///      新增品牌类后导航会自动多一项。
         /// </summary>
         private void BuildNavigation()
         {
             NavGroups.Clear();
 
-            // PLC 分组：内容完全由实现了 IPlcCommunicationModel 的类决定
-            // 先把品牌清单取出来，因为分组标题上的数量要在创建时一次性写进去（Subtitle 是 init-only）
-            List<PlcBrandInfo> brands = PlcBrandCatalog.Discover();
+            // 作用：按配置里的「设备类别」分组，一组一类设备。
+            // 目的：原来按品牌建导航（西门子 / 三菱 / 松下…），等于把"厂商"当成了组织维度。
+            //      但厂商并不决定怎么通讯——真正决定的是「连接方式」那一列写的协议；
+            //      按品牌拆还会把同一类设备打散到多个节点，现场找一台机器得先想它是什么牌子。
+            //      改成按类别分组后，结构与操作员的认知一致：这是 PLC，那是其他设备。
+            var categories = (InitDevice.DeviceModels ?? new List<S7Model>())
+                .GroupBy(d => d.Category)
+                .OrderBy(g => string.Equals(g.Key, "PLC", StringComparison.OrdinalIgnoreCase) ? 0 : 1)
+                .ToList();
 
-            var plcGroup = new DeviceNavItem
+            foreach (var categoryGroup in categories)
             {
-                Kind = DeviceNavKind.Group,
-                Title = "PLC 设备",
-                Badge = "PLC",
-                Subtitle = $"{brands.Count} 个品牌",
-                Protocol = "品牌导航",
-                Description = "按品牌展开，选择具体 PLC 后可在右侧查看连接参数与设备清单。",
-                IsExpanded = true
-            };
+                bool isPlc = string.Equals(categoryGroup.Key, "PLC", StringComparison.OrdinalIgnoreCase);
 
-            foreach (PlcBrandInfo brand in brands)
-            {
-                plcGroup.Children.Add(new DeviceNavItem
+                NavGroups.Add(new DeviceNavItem
                 {
-                    Kind = DeviceNavKind.Plc,
-                    Title = brand.DisplayName,
-                    Subtitle = brand.Protocol,
-                    Badge = brand.Badge,
-                    Protocol = brand.Protocol,
-                    Description = brand.Description,
-                    Brand = brand
+                    Kind = DeviceNavKind.Group,
+                    Title = isPlc ? "PLC 设备" : $"{categoryGroup.Key}设备",
+                    Badge = isPlc ? "PLC" : "DEV",
+                    Subtitle = $"{categoryGroup.Count()} 台",
+                    Category = categoryGroup.Key,
+                    Protocol = "按类别",
+                    Description = isPlc
+                        ? "配置表中类别为 PLC 的全部设备，选中后在右侧查看设备清单与实时点位。"
+                        : $"配置表中类别为「{categoryGroup.Key}」的设备。",
+                    IsExpanded = true
                 });
             }
 
-            // 机器人分组：机器人不是 PLC，走 RobotStudio SDK，单独归一类
-            var robotGroup = new DeviceNavItem
-            {
-                Kind = DeviceNavKind.Group,
-                Title = "机器人",
-                Badge = "ABB",
-                Subtitle = "1 台设备",
-                Protocol = "RobotStudio SDK",
-                Description = "ABB 机器人通过 RobotStudio SDK 通讯，不参与 PLC 的点位轮询。",
-                IsExpanded = true
-            };
-
-            robotGroup.Children.Add(new DeviceNavItem
+            // 机器人：不在配置表里——名称、IP、系统名只有扫描之后才知道，
+            // 所以单独给一个固定入口，右侧提示去机器人页面发现控制器
+            NavGroups.Add(new DeviceNavItem
             {
                 Kind = DeviceNavKind.Robot,
-                Title = "ABB 机器人",
-                Subtitle = "RobotStudio SDK",
+                Title = "机器人",
                 Badge = "ABB",
+                Subtitle = "需扫描",
                 Protocol = "RobotStudio SDK",
-                Description = "支持连接控制器、读写 RAPID 变量与信号；具体点位在机器人页面配置。"
-            });
-
-            // 通用通讯分组：这类不是某个品牌，而是协议通道
-            var transportGroup = new DeviceNavItem
-            {
-                Kind = DeviceNavKind.Group,
-                Title = "通用通讯",
-                Badge = "TCP",
-                Subtitle = "2 种方式",
-                Protocol = "协议通道",
-                Description = "与具体品牌无关的通讯通道，用于对接自定义设备或第三方系统。",
+                Description = "机器人不在配置表中，需在「机器人」页面扫描局域网发现控制器后再连接。",
                 IsExpanded = true
-            };
-
-            transportGroup.Children.Add(new DeviceNavItem
-            {
-                Kind = DeviceNavKind.Transport,
-                Title = "TCP 客户端",
-                Subtitle = "文本帧 + 换行分隔",
-                Badge = "TCP",
-                Protocol = "TCP",
-                Description = "以 UTF-8 文本按换行分隔收发，适合对接自定义上位机或 MES 网关。"
             });
-
-            transportGroup.Children.Add(new DeviceNavItem
-            {
-                Kind = DeviceNavKind.Transport,
-                Title = "Modbus RTU",
-                Subtitle = "串口通讯",
-                Badge = "485",
-                Protocol = "Modbus RTU",
-                Description = "基于串口的 Modbus 通讯，需指定串口号、波特率、校验位与停止位。"
-            });
-
-            NavGroups.Add(plcGroup);
-            NavGroups.Add(robotGroup);
-            NavGroups.Add(transportGroup);
         }
 
         #endregion
@@ -445,7 +387,7 @@ namespace 小玩意.ViewModel
         /// 目的：原来这里限定只有西门子才显示，其余品牌即使通讯类已经就绪也看不到设备清单；
         ///      现在六个品牌的通讯实现都已具备，凡是 PLC 品牌就应当能展开看设备和点位。
         /// </summary>
-        public bool CanShowPlcDetail => SelectedItem is { Kind: DeviceNavKind.Plc, Brand: not null };
+        public bool CanShowPlcDetail => SelectedItem is { Category: not null };
 
         /// <summary>
         /// 唤醒或收起 PLC 详细信息面板。
@@ -461,11 +403,11 @@ namespace 小玩意.ViewModel
         {
             OnPropertyChanged(nameof(CanShowPlcDetail));
 
-            // 停掉旧模型的常驻读取循环。不停的话，每点一次品牌就多一条循环，
-            // 几条循环同时读同一个 PLC，值会来回跳，CPU 也被白占。
+            // 停掉旧模型的常驻读取循环。不停的话，每切一次类别就多一条循环，
+            // 几条循环同时读同一批设备，值会来回跳，CPU 也被白占。
             _plcDetail?.Stop();
 
-            if (SelectedItem is not { Kind: DeviceNavKind.Plc, Brand: { } brand })
+            if (SelectedItem is not { Category: { } category })
             {
                 _plcDetail = null;
 
@@ -476,12 +418,11 @@ namespace 小玩意.ViewModel
                 return;
             }
 
-            // 品牌类名去掉 Plc 后缀正好等于配置表里的型号写法，如 SiemensPlc → Siemens
-            string brandKey = brand.ModelType.Name.Replace("Plc", string.Empty, StringComparison.Ordinal);
-
             try
             {
-                _plcDetail = new S7CommViewModel(brandKey);
+                // 把连接池传进去：详情模型读的连接与本页建的是同一份；
+                // 第一个参数是设备类别（PLC / 其他），由它筛选该类别下的设备
+                _plcDetail = new S7CommViewModel(category, _pool);
                 OnPropertyChanged(nameof(PlcDetail));
             }
             catch (Exception ex)
@@ -489,7 +430,7 @@ namespace 小玩意.ViewModel
                 // 作用：把构造失败收口成"显示为空"。
                 // 目的：构造里要读配置、起读取循环，任何一步抛异常都会中断整个选中流程，
                 //      右侧变成没有任何提示的空白；这里至少留下日志并在状态栏说明原因。
-                logger.Error(ex, $"创建「{brand.DisplayName}」的详情模型失败");
+                logger.Error(ex, $"创建「{category}」类别的详情模型失败");
                 _plcDetail = null;
                 OnPropertyChanged(nameof(PlcDetail));
                 ConnectionStateText = "详情面板加载失败，详见日志";
@@ -540,10 +481,8 @@ namespace 小玩意.ViewModel
             OnPropertyChanged(nameof(SelectedProtocol));
             OnPropertyChanged(nameof(SelectedDescription));
             OnPropertyChanged(nameof(SelectedBadge));
-            OnPropertyChanged(nameof(IsPlcSelected));
+            OnPropertyChanged(nameof(IsDeviceCategorySelected));
             OnPropertyChanged(nameof(IsGroupSelected));
-            OnPropertyChanged(nameof(HasCommunicationImpl));
-            OnPropertyChanged(nameof(ImplementationText));
 
             // 作用：不再在切换品牌时重置连接状态。
             // 目的：连接现在是进页面时按配置自动建立的，状态表达的是"全局有多少台已连上"，
@@ -581,8 +520,6 @@ namespace 小玩意.ViewModel
             //      Task.Run 语义更明确，异常由 App 里注册的 UnobservedTaskException 兜底记录。
             _ = Task.Run(() =>
             {
-                _siemens ??= new List<IPlccommiunctionCommand>();
-
                 int okCount = 0;
 
                 // 作用：并行连接各台设备。
@@ -605,13 +542,9 @@ namespace 小玩意.ViewModel
                         // 其余品牌构造只建对象，必须显式连接，否则读点位会全部返回默认值
                         if (!comm.IsConnected) comm.Connect();
 
-                        // Parallel 的回调跑在线程池上，多个线程会同时改这个集合；
-                        // 不加锁会抛"集合已被修改"或悄悄丢元素
-                        lock (_siemens)
-                        {
-                            _siemens.RemoveAll(p => p.Address == comm.Address);
-                            _siemens.Add(comm);
-                        }
+                        // 连接池内部已加锁，并会在写入前移除同地址的旧实例，
+                        // 这里不必再自己 lock 或做 RemoveAll
+                        _pool.Replace(comm.Address, comm);
 
                         if (comm.IsConnected) Interlocked.Increment(ref okCount);
                     }

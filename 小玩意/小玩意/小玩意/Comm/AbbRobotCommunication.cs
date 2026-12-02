@@ -604,5 +604,60 @@ namespace 小玩意
                 return new ObservableCollection<AbbRobotValueModel>() { new AbbRobotValueModel() { Name = RobotDataValue[0].Item1, Value = "未连接到机器人", Address = Abbcontroller.IPAddress.ToString() } };
             }
         }
+
+        /// <summary>
+        /// 读取当前会话机器人上的点位值。
+        /// 作用：按变量表第 3 张表的配置，逐条读 RAPID 数据；单条失败只标记该条，不影响其余点位。
+        /// 目的：上面那个 GetAllAbbRobotDataValue 依赖 listcontroller，而 listcontroller 只有
+        ///      ConnAllRobot 才会填充——自动全连已经取消，它如今永远走"未连接到机器人"分支。
+        ///      这里改用当前会话 controller（ConnRobot 建立的那个），并补上空列表保护
+        ///      （原方法直接取 RobotDataValue[0]，传入空表会抛索引越界）。
+        /// </summary>
+        /// <param name="points">每项为 (机器人名称, 数据名称, 数据类型, 所属程序)</param>
+        /// <returns>点位当前值；未连接或没有配置时返回空列表</returns>
+        public List<AbbRobotValueModel> ReadPoints(List<Tuple<string, string, string, string>> points)
+        {
+            var result = new List<AbbRobotValueModel>();
+
+            if (points is null || points.Count == 0) return result;
+
+            if (controller is null || !controller.Connected)
+            {
+                logger.Warn("机器人点位读取跳过：当前没有已连接的会话");
+                return result;
+            }
+
+            foreach (var p in points)
+            {
+                try
+                {
+                    // 实参顺序沿用原实现 (机器人名, 程序名, 数据名)。
+                    // 注意：如果现场出现"连接正常但读不到值"，优先核对这里在 SDK 里的参数顺序，
+                    //      不同版本 PC SDK 的 GetRapidData 重载不一样。
+                    RapidData rd = controller.Rapid.GetRapidData(p.Item1, p.Item4, p.Item2);
+
+                    result.Add(new AbbRobotValueModel
+                    {
+                        Name = p.Item2,
+                        Address = p.Item4,
+                        Value = rd.Value?.ToString()?.Trim() ?? string.Empty
+                    });
+                }
+                catch (Exception ex)
+                {
+                    // 单条读失败不中断整轮：某个变量名写错不该让其余点位全看不到
+                    logger.Warn(ex, $"读取机器人点位「{p.Item2}」失败");
+
+                    result.Add(new AbbRobotValueModel
+                    {
+                        Name = p.Item2,
+                        Address = p.Item4,
+                        Value = "读取失败"
+                    });
+                }
+            }
+
+            return result;
+        }
     }
 }
