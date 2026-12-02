@@ -33,6 +33,18 @@ namespace 小玩意
         /// <summary>上一次绘制时的绘图区，鼠标换算数据坐标时要用，必须与绘制保持同步</summary>
         private SKRect _plotRect;
 
+        /// <summary>
+        /// 绘制表面的像素宽度。
+        /// 作用：把鼠标的 DIP 坐标换算成绘制坐标时作为分子。
+        /// 目的：SKElement 的绘制表面按物理像素计，而鼠标事件给的是设备无关单位；
+        ///      系统缩放不是 100% 时两者不相等，直接用原始鼠标坐标会让选区、
+        ///      提示框整体偏移，缩放比例越大偏得越远。
+        /// </summary>
+        private float _pixelWidth = 1f;
+
+        /// <summary>绘制表面的像素高度，用途同 _pixelWidth</summary>
+        private float _pixelHeight = 1f;
+
         /// <summary>是否正在左键拉框。拉框期间不触发平移，也不更新悬停点。</summary>
         private bool _isSelecting;
 
@@ -86,6 +98,10 @@ namespace 小玩意
         /// </summary>
         public void RenderFrame(SKCanvas canvas, int width, int height)
         {
+            // 记录本次绘制的像素尺寸：鼠标坐标换算成同一坐标系时要用
+            _pixelWidth = width;
+            _pixelHeight = height;
+
             canvas.Clear(SKColors.White);
 
             if (width <= 1 || height <= 1) return;
@@ -531,6 +547,28 @@ namespace 小玩意
 #region 交互
 
         /// <summary>
+        /// 把鼠标的 DIP 坐标换算成绘制表面的像素坐标。
+        /// 作用：统一鼠标事件与绘制使用同一套坐标。
+        /// 目的：SKElement 的绘制按物理像素进行，而 MouseEventArgs.GetPosition 返回的是
+        ///      设备无关单位。系统缩放 125% / 150% 时，一个 DIP 对应 1.25 / 1.5 个像素，
+        ///      不做换算就会出现"拉框和光标错开一段距离"的现象，且缩放越大偏得越多。
+        /// 说明：用 ActualWidth/ActualHeight 而不是写死比例，是为了兼容窗口移动、
+        ///      跨不同 DPI 显示器拖动后控件尺寸变化的情况。
+        /// </summary>
+        private Point ToPixel(Point dip)
+        {
+            double actualWidth = Surface.ActualWidth;
+            double actualHeight = Surface.ActualHeight;
+
+            // 控件尚未完成布局时拿不到实际尺寸，此时原样返回，避免除零
+            if (actualWidth <= 0 || actualHeight <= 0) return dip;
+
+            return new Point(
+                dip.X * _pixelWidth / actualWidth,
+                dip.Y * _pixelHeight / actualHeight);
+        }
+
+        /// <summary>
         /// 屏幕坐标转数据坐标。
         /// 作用：把鼠标位置换算成视图范围里的实际数值，缩放锚点、平移增量、框选范围都要用它。
         /// 目的：缩放和拖动都以"数据"为单位而不是像素，换算一次之后逻辑才与画布尺寸无关。
@@ -559,7 +597,7 @@ namespace 小玩意
         {
             if (_plotRect.Width <= 0) return;
 
-            _lastMouse = e.GetPosition(Surface);
+            _lastMouse = ToPixel(e.GetPosition(Surface));
 
             if (e.ChangedButton == MouseButton.Left)
             {
@@ -625,7 +663,7 @@ namespace 小玩意
         {
             if (_plotRect.Width <= 0) return;
 
-            Point current = e.GetPosition(Surface);
+            Point current = ToPixel(e.GetPosition(Surface));
 
             // 1) 拉框：只更新终点
             if (_isSelecting)
@@ -682,7 +720,7 @@ namespace 小玩意
         {
             if (_plotRect.Width <= 0) return;
 
-            (float anchorX, float anchorY) = ToData(e.GetPosition(Surface));
+            (float anchorX, float anchorY) = ToData(ToPixel(e.GetPosition(Surface)));
 
             _viewModel.ZoomAt(anchorX, anchorY, e.Delta > 0 ? 1.25f : 0.8f);
             e.Handled = true;
