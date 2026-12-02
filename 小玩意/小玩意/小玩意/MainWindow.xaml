@@ -39,6 +39,9 @@
                     <Button x:Name="ccc" Content="加工中心信息" Width="100" Margin=" 10,1,10,1" Style="{StaticResource ModernButtonStyle1}" Click="NavigateToPage" />
                   
                     <Button x:Name="Weather" Content="天气" Width="100" Margin="10,1,10,1" Style="{StaticResource ModernButtonStyle1}" CommandParameter="Weather" Click="NavigateToPage" />
+
+                    <!-- 三维数据图表：多组点云同时呈现，每组一种颜色 -->
+                    <Button x:Name="Chart3DNav" Content="数据图表" Width="100" Margin="10,1,10,1" Style="{StaticResource ModernButtonStyle1}" CommandParameter="Chart3D" Click="NavigateToPage" />
                 </StackPanel>
             </StackPanel>
         </Border>
