@@ -10,7 +10,7 @@ using 小玩意.Model;
 
 namespace 小玩意.ViewModel
 {
-    public partial class S7CommViweModel : ObservableObject, INotifyPropertyChanged
+    public partial class S7CommViewModel : ObservableObject, INotifyPropertyChanged
     {
 
         //object obj;
@@ -89,7 +89,7 @@ namespace 小玩意.ViewModel
         /// </summary>
         public int SelectedIndex { get; set; } = 0;
 
-        private static S7CommViweModel s7CommViweModel;
+        private static S7CommViewModel s7CommViewModel;
 
         private static readonly object _obj = new object();
 
@@ -104,8 +104,14 @@ namespace 小玩意.ViewModel
         /// </summary>
         private string? _brandKey;
 
-        public S7CommViweModel(string? brandKey = null)
+        public S7CommViewModel(string? brandKey = null)
         {
+            // 作用：先保证配置已加载。
+            // 目的：本页可能先于「连接设备」页被打开（例如直接进 PLC 信息页），
+            //      那时 InitDevice 还没跑过，GetPlcDevice 会读到空列表，
+            //      界面一片空白却没有任何提示。EnsureLoaded 是幂等的，重复调用无副作用。
+            InitDevice.EnsureLoaded();
+
             _brandKey = brandKey;
 
             ConnCommand = new RelayCommand(S7ConnCommand);
@@ -154,7 +160,7 @@ namespace 小玩意.ViewModel
         /// </summary>
         private void RefreshConnectionStates()
         {
-            IPlccommiunctionCommand[] commands = ConnectDeviceViweModel._siemens?.ToArray()
+            IPlccommiunctionCommand[] commands = ConnectDeviceViewModel._siemens?.ToArray()
                 ?? Array.Empty<IPlccommiunctionCommand>();
 
             S7Model[] devices = MyDevice?.ToArray() ?? Array.Empty<S7Model>();
@@ -175,7 +181,7 @@ namespace 小玩意.ViewModel
             // 目的：原来写的是 Task.Factory.StartNew(async () => {...})，而 lambda 里根本没有 await，
             //      编译器会包成 Task<Task>——异常留在内层 Task 上，没有人观察，出错等于静默丢弃。
             // 注意：本方法写入的是本实例自己的 _siemens，而点位读取用的是
-            //      ConnectDeviceViweModel._siemens（静态），两者不是同一个集合。
+            //      ConnectDeviceViewModel._siemens（静态），两者不是同一个集合。
             //      这是历史遗留的不一致，目前只有 PlcMessagePage 用到本命令，暂不改动行为。
             _ = Task.Run(() =>
             {
@@ -255,7 +261,7 @@ namespace 小玩意.ViewModel
                             // 作用：按地址从接口集合里筛出当前设备对应的通讯实例。
                             // 目的：集合类型是 IPlccommiunctionCommand，用 Address 属性筛选即可，
                             //      不必转回 Siemens 去读私有字段——这正是这层契约存在的意义。
-                            IPlccommiunctionCommand? target = ConnectDeviceViweModel._siemens?
+                            IPlccommiunctionCommand? target = ConnectDeviceViewModel._siemens?
                                 .FirstOrDefault(o => o.Address == SelectedSide.S7Address);
 
                             List<S7ValueModel> readValues;

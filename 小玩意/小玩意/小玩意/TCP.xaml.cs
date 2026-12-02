@@ -14,7 +14,7 @@ namespace 小玩意
         {
 
             InitializeComponent();
-            this.DataContext = new TcpCommViwemodel();
+            this.DataContext = new TcpCommViewModel();
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
         }
         public static TCP GetWindows()

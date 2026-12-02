@@ -15,14 +15,14 @@ namespace 小玩意
         public ConnectDevice()
         {
             InitializeComponent();
-            DataContext = new ConnectDeviceViweModel();
+            DataContext = new ConnectDeviceViewModel();
 
             // 作用：把页面显示/隐藏与详情面板的启停绑在一起。
             // 目的：MainWindow 会缓存页面实例，切走时页面只是从可视树移除、并不会销毁，
             //      视图模型里的常驻读取循环如果不停，程序停在别的页面时仍在后台读 PLC。
             //      Loaded / Unloaded 是这里唯一能感知"用户是否还看着这一页"的信号。
-            Loaded += (_, __) => (DataContext as ConnectDeviceViweModel)?.Resume();
-            Unloaded += (_, __) => (DataContext as ConnectDeviceViweModel)?.Suspend();
+            Loaded += (_, __) => (DataContext as ConnectDeviceViewModel)?.Resume();
+            Unloaded += (_, __) => (DataContext as ConnectDeviceViewModel)?.Suspend();
         }
 
         /// <summary>
@@ -33,7 +33,7 @@ namespace 小玩意
         /// </summary>
         private void DeviceTree_SelectedItemChanged(object sender, RoutedPropertyChangedEventArgs<object> e)
         {
-            if (DataContext is ConnectDeviceViweModel viewModel)
+            if (DataContext is ConnectDeviceViewModel viewModel)
             {
                 viewModel.SelectedItem = e.NewValue as DeviceNavItem;
             }

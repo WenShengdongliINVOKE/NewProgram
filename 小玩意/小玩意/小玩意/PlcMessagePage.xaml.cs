@@ -22,7 +22,7 @@ namespace 小玩意
         public PlcMessagePage()
         {
             InitializeComponent();
-            DataContext = new S7CommViweModel();
+            DataContext = new S7CommViewModel();
         }
 
         /// <summary>

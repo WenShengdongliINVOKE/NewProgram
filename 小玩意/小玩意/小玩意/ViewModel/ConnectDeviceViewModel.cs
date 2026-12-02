@@ -16,26 +16,18 @@ namespace 小玩意.ViewModel
     /// 目的：让「有哪些设备可连」由代码里的品牌类决定，界面只负责展示；
     ///      这样新增一个 PLC 品牌时，界面完全不用改。
     /// </summary>
-    public partial class ConnectDeviceViweModel : ObservableObject
+    public partial class ConnectDeviceViewModel : ObservableObject
     {
         private static readonly Logger logger = LogManager.GetCurrentClassLogger();
 
         /// <summary>
         /// 已建立的 PLC 连接实例。
         /// 作用：保存连接对象，供页面切换后继续使用。
-        /// 目的：S7CommViweModel 会读取这个静态列表来刷新点位，改成实例字段会导致那边拿不到数据。
+        /// 目的：S7CommViewModel 会读取这个静态列表来刷新点位，改成实例字段会导致那边拿不到数据。
         ///      类型用接口而不是 Siemens：接三菱、松下时可以直接往同一个集合里加，
         ///      读取方按 Address 筛出目标对象即可，不必为每个品牌再复制一份集合与查找逻辑。
         /// </summary>
         public static List<IPlccommiunctionCommand>? _siemens = new List<IPlccommiunctionCommand>();
-
-        /// <summary>
-        /// 配置是否已加载。
-        /// 作用：保证 InitDevice 只执行一次。
-        /// 目的：InitDevice 是往静态列表里追加数据的，页面每打开一次就 new 一次，
-        ///      设备数量会成倍膨胀（这也是原来界面里设备重复的根源）。
-        /// </summary>
-        private static bool _configLoaded;
 
         /// <summary>左侧导航的三个分组</summary>
         public ObservableCollection<DeviceNavItem> NavGroups { get; } = new();
@@ -60,9 +52,12 @@ namespace 小玩意.ViewModel
             }
         }
 
-        public ConnectDeviceViweModel()
+        public ConnectDeviceViewModel()
         {
-            LoadConfigOnce();
+            // 作用：确保配置已加载（幂等，内部加锁）。
+            // 目的：加载责任已移到 InitDevice.EnsureLoaded，
+            //      这样其他页面（如 PLC 信息页）先打开时也能拿到设备，不再依赖本页先被创建。
+            InitDevice.EnsureLoaded();
             BuildNavigation();
 
             // 作用：页面初始化完成后立即按配置自动连接。
@@ -428,7 +423,7 @@ namespace 小玩意.ViewModel
 
         #region 选中与连接
 
-        private S7CommViweModel? _plcDetail;
+        private S7CommViewModel? _plcDetail;
 
         /// <summary>
         /// PLC 详细信息面板的视图模型。
@@ -442,7 +437,7 @@ namespace 小玩意.ViewModel
         ///      原因是要支持「强制刷新」——从有详情切到无详情时值都是 null，
         ///      SetProperty 会判定为未变化而不通知，界面就会停在上一块面板上不收起。
         /// </summary>
-        public S7CommViweModel? PlcDetail => _plcDetail;
+        public S7CommViewModel? PlcDetail => _plcDetail;
 
         /// <summary>
         /// 当前选中项是否应当显示 PLC 详细信息面板。
@@ -486,7 +481,7 @@ namespace 小玩意.ViewModel
 
             try
             {
-                _plcDetail = new S7CommViweModel(brandKey);
+                _plcDetail = new S7CommViewModel(brandKey);
                 OnPropertyChanged(nameof(PlcDetail));
             }
             catch (Exception ex)
@@ -694,27 +689,5 @@ namespace 小玩意.ViewModel
         }
 
         #endregion
-
-        /// <summary>
-        /// 加载配置，仅执行一次。
-        /// 作用：调用 InitDevice 读取 ini\配置文件.xlsx。
-        /// 目的：InitDevice 会往静态列表里追加，重复执行会让设备数量翻倍；
-        ///      同时把异常挡住，配置缺失时页面仍能打开，只是设备清单为空。
-        /// </summary>
-        private static void LoadConfigOnce()
-        {
-            if (_configLoaded) return;
-            _configLoaded = true;
-
-            try
-            {
-                _ = new InitDevice();
-            }
-            catch (Exception ex)
-            {
-                logger.Error(ex, "读取设备配置失败");
-                ErrorViewModel.Errornotice("读取设备配置失败，请检查 ini\\配置文件.xlsx。", true, 1);
-            }
-        }
     }
 }

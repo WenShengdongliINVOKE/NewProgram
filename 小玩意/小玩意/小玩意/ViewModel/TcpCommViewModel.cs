@@ -5,7 +5,7 @@ using 小玩意.Model;
 
 namespace 小玩意.ViewModel
 {
-    public class TcpCommViwemodel : ObservableObject
+    public class TcpCommViewModel : ObservableObject
     {
 
         private static readonly Logger logger = LogManager.GetCurrentClassLogger();
@@ -32,7 +32,7 @@ namespace 小玩意.ViewModel
                 }
             }
         }
-        public TcpCommViwemodel()
+        public TcpCommViewModel()
         {
             MyData = InitDevice.GetTcpDevice();
         }

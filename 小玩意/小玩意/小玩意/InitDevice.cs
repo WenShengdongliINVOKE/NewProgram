@@ -17,6 +17,41 @@ namespace 小玩意
     public class InitDevice
     {
         private static readonly Logger logger = LogManager.GetCurrentClassLogger();
+
+        /// <summary>加载锁，保证并发的 EnsureLoaded 只真正执行一次</summary>
+        private static readonly object _loadLock = new();
+
+        /// <summary>配置是否已加载完成</summary>
+        private static bool _loaded;
+
+        /// <summary>
+        /// 确保配置只加载一次。
+        /// 作用：把「是否已加载」的判断和加载动作收在 InitDevice 内部，并加锁防并发重入。
+        /// 目的：原来这件事由 ConnectDeviceViewModel 的一个静态标志负责，
+        ///      但 S7CommViewModel 等地方会直接读 InitDevice.DeviceModels——
+        ///      如果它们先被创建（比如直接打开 PLC 信息页），读到的就是空列表，
+        ///      界面一片空白却没有任何报错，很难判断是没配置还是没加载。
+        ///      收敛到此处之后，任何要用配置的代码先调一次 EnsureLoaded 即可，不再依赖打开顺序。
+        /// 说明：加载失败时不置位 _loaded，下次调用会重试；
+        ///      否则一次文件占用就会让本次运行永远拿不到设备。
+        /// </summary>
+        public static void EnsureLoaded()
+        {
+            lock (_loadLock)
+            {
+                if (_loaded) return;
+
+                try
+                {
+                    _ = new InitDevice();
+                    _loaded = true;
+                }
+                catch (Exception ex)
+                {
+                    logger.Error(ex, "加载配置失败，下次访问时会重试");
+                }
+            }
+        }
         /// <summary>
         /// 设备信息 包含通讯参数
         /// </summary>
