@@ -11,10 +11,10 @@ namespace 小玩意
 {
     /// <summary>
     /// 平面数据图表页。
-    /// 作用：把 Chart2DViewModel 里的多条曲线绘制到画布，并处理缩放与平移。
+    /// 作用：把 Chart2DViewModel 里的多组散点绘制到画布，并处理缩放与平移。
     /// 目的：十万级数据点不能用 WPF 的形状对象来画——每个点一个 Ellipse 意味着十万个
     ///      可视元素，内存和布局开销都撑不住。这里改用 SkiaSharp 的批量 DrawPoints，
-    ///      一条曲线一次调用画完，十万点仍在毫秒级。
+    ///      一组点一次调用画完，十万点仍在毫秒级。
     /// 坐标：X 轴为采样点序号，Y 轴为数值；映射关系由视图模型给出的可视范围决定。
     /// </summary>
     public partial class Chart2D : Page
@@ -153,7 +153,7 @@ namespace 小玩意
                 canvas.DrawLine(x, _plotRect.Top, x, _plotRect.Bottom, gridPaint);
 
                 float value = _viewModel.ViewXMin + ratio * viewWidth;
-                string label = value.ToString("N0");
+                string label = FormatTick(value, viewWidth);
 
                 // 居中对齐到刻度线，末位略微右移防裁切
                 float textWidth = textPaint.MeasureText(label);
@@ -167,10 +167,10 @@ namespace 小玩意
         }
 
         /// <summary>
-        /// 按序列画折线。
-        /// 作用：把每条曲线的点投影到屏幕后一次性连成折线。
-        /// 目的：一条曲线一次 DrawPoints 调用，十万点也只是一次绘制指令；
-        ///      逐段 LineTo 会产生同样多的绘制调用，速度差一个量级。
+        /// 按组画散点。
+        /// 作用：把每组的点投影到屏幕后一次性画成圆点。
+        /// 目的：一组点一次 DrawPoints 调用，十万点也只是一次绘制指令；
+        ///      逐点 DrawCircle 会产生同样多的绘制调用，速度差一个量级。
         /// </summary>
         private void DrawSeries(SKCanvas canvas)
         {
@@ -182,8 +182,8 @@ namespace 小玩意
                 if (!series.IsVisible || series.Count == 0) continue;
 
                 // 缓冲长度必须与本次点数完全一致：DrawPoints 会画完整数组，
-                // 多出来的元素会连到 (0,0)，画面出现一条莫名其妙的斜线。
-                // 同一批曲线点数相同，因此只在首次或点数变化时分配，之后一直复用。
+                // 多出来的元素会落到 (0,0)，画面角落出现一个莫名其妙的点。
+                // 同一批分组点数相同，因此只在首次或点数变化时分配，之后一直复用。
                 if (_pointBuffer.Length != series.Count)
                 {
                     _pointBuffer = new SKPoint[series.Count];
@@ -199,25 +199,23 @@ namespace 小玩意
                     _pointBuffer[i] = new SKPoint(screenX, screenY);
                 }
 
-                using var linePaint = new SKPaint
+                using var dotPaint = new SKPaint
                 {
                     Color = series.Color,
-                    // 十万点挤在一千多像素宽里，线宽再细也会因相邻采样点重叠而显粗；
-                    // 1.0 是"能看清单条走势"和"密集段不过度糊成一片"的平衡点
-                    StrokeWidth = 1.0f,
+                    // 十万点里大部分会相互覆盖，点再大就糊成一团色块；
+                    // 2.6 是"单点可辨"与"簇的轮廓清晰"之间的平衡
+                    StrokeWidth = 2.6f,
                     IsAntialias = true,
-                    Style = SKPaintStyle.Stroke,
-                    StrokeJoin = SKStrokeJoin.Round,
                     StrokeCap = SKStrokeCap.Round
                 };
 
-                canvas.DrawPoints(SKPointMode.Polygon, _pointBuffer, linePaint);
+                canvas.DrawPoints(SKPointMode.Points, _pointBuffer, dotPaint);
             }
         }
 
         /// <summary>
         /// 画左下角信息叠层。
-        /// 作用：提示当前可见几条曲线，全部隐藏时给出说明。
+        /// 作用：提示当前可见几组数据，全部隐藏时给出说明。
         /// 目的：全部取消勾选后画面只剩网格，没有文字说明会让人以为程序卡住了。
         /// </summary>
         private void DrawOverlay(SKCanvas canvas, int width, int height)
@@ -233,8 +231,8 @@ namespace 小玩意
             };
 
             string hint = visible == 0
-                ? "所有曲线均已隐藏，请在左侧勾选"
-                : $"显示 {visible} 条曲线 · {_viewModel.TotalPointsText} · 滚轮缩放 / 拖拽平移";
+                ? "所有分组均已隐藏，请在左侧勾选"
+                : $"显示 {visible} 组 · {_viewModel.TotalPointsText} · 滚轮缩放 / 拖拽平移";
 
             canvas.DrawText(hint, 16, height - 12, paint);
         }

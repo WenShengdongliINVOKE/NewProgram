@@ -64,31 +64,30 @@ namespace 小玩意.ViewModel
 
         /// <summary>
         /// 重新生成模拟数据。
-        /// 作用：按固定总量生成四条不同频率、不同幅值的波形，各配一种颜色。
-        /// 目的：四条曲线覆盖了"慢变趋势 + 中频波动 + 高频毛刺"三种形态，
-        ///      用来验证多序列同图时能否靠颜色区分、以及密集区域是否还看得清。
-        /// 说明：总点数固定为十万，每条曲线的点数按比例分配，
-        ///      这样调整某一条时不会把整体性能基准带偏。
+        /// 作用：在二维平面上生成六组不同位置、不同离散度的散点。
+        /// 目的：散点图看的是"分布"——哪里密、哪里疏、各组之间有没有分界。
+        ///      六组点分布在平面的不同区域，靠颜色区分，正好检验十万点量级下
+        ///      密集区的重叠程度与各组是否还能一眼分辨。
+        /// 说明：总点数固定为十万，各组均分，
+        ///      调整某一组时不会把整体性能基准带偏。
         /// </summary>
         private void Regenerate()
         {
             Stopwatch sw = Stopwatch.StartNew();
 
-            int perSeries = TotalPointBudget / 4;
+            // 整除会有余数（100000 % 6 = 4），把余数并入最后一组，
+            // 否则总数永远差几个，状态栏显示的就不是整数万
+            int perSeries = TotalPointBudget / 6;
+            int remainder = TotalPointBudget % 6;
 
             var generated = new List<ChartSeries>
             {
-                CreateWave(perSeries, "通道 A · 慢变", new SKColor(0xFF, 0x4D, 0x6D),
-                           frequency: 0.00018f, amplitude: 70f, noise: 2.0f, phase: 0f),
-
-                CreateWave(perSeries, "通道 B · 中频", new SKColor(0x4E, 0xA8, 0xFF),
-                           frequency: 0.0012f, amplitude: 42f, noise: 1.2f, phase: 1.7f),
-
-                CreateWave(perSeries, "通道 C · 高频", new SKColor(0xFF, 0xC5, 0x3D),
-                           frequency: 0.0065f, amplitude: 22f, noise: 0.8f, phase: 3.3f),
-
-                CreateWave(perSeries, "通道 D · 带毛刺", new SKColor(0x52, 0xD2, 0x73),
-                           frequency: 0.0004f, amplitude: 55f, noise: 8.0f, phase: 5.1f)
+                CreateCluster(perSeries, "组 A", new SKColor(0xFF, 0x4D, 0x6D), 32f, 68f, 9f, 6f),
+                CreateCluster(perSeries, "组 B", new SKColor(0x4E, 0xA8, 0xFF), 74f, 30f, 7f, 11f),
+                CreateCluster(perSeries, "组 C", new SKColor(0xFF, 0xC5, 0x3D), 50f, 82f, 12f, 5f),
+                CreateCluster(perSeries, "组 D", new SKColor(0x52, 0xD2, 0x73), 22f, 26f, 8f, 14f),
+                CreateCluster(perSeries, "组 E", new SKColor(0xB9, 0x8B, 0xFF), 86f, 72f, 6f, 16f),
+                CreateCluster(perSeries + remainder, "组 F", new SKColor(0x4E, 0xD8, 0xD0), 58f, 48f, 14f, 9f)
             };
 
             Series.Clear();
@@ -103,34 +102,34 @@ namespace 小玩意.ViewModel
             ComputeDataRange(generated);
             ResetView();
 
-            StatusText = $"已生成 {TotalPoints:N0} 个点，共 {generated.Count} 条曲线 · 耗时 {sw.ElapsedMilliseconds} ms";
+            StatusText = $"已生成 {TotalPoints:N0} 个点，共 {generated.Count} 组 · 耗时 {sw.ElapsedMilliseconds} ms";
         }
 
         /// <summary>
-        /// 生成一条波形曲线。
-        /// 作用：主频正弦叠加三次谐波，再混入随机噪声。
-        /// 目的：纯正弦看起来太"教科书"，而现场数据总是带毛刺；
-        ///      叠一层高频谐波和噪声，能更真实地检验密集点的绘制效果。
+        /// 生成一簇散点。
+        /// 作用：以给定中心为均值、按高斯分布撒点。
+        /// 目的：真实测量数据总是围绕某个值聚集、边缘稀疏，
+        ///      均匀分布看起来像一块色块，高斯分布才能体现"密度往中心递增"。
+        /// 说明：X 与 Y 的离散度分别可控，用不同的横纵比例形成椭圆形分布，
+        ///      比正圆更像真实数据（两个方向的相关性通常不一样）。
         /// </summary>
         /// <param name="count">点数</param>
-        /// <param name="name">序列名</param>
-        /// <param name="color">曲线颜色</param>
-        /// <param name="frequency">主频（每采样点的弧度增量）</param>
-        /// <param name="amplitude">主振幅</param>
-        /// <param name="noise">噪声幅度</param>
-        /// <param name="phase">初相位，用于错开各条曲线的波峰</param>
-        private static ChartSeries CreateWave(int count, string name, SKColor color,
-                                              float frequency, float amplitude, float noise, float phase)
+        /// <param name="name">组名</param>
+        /// <param name="color">点的颜色</param>
+        /// <param name="centerX">簇中心 X</param>
+        /// <param name="centerY">簇中心 Y</param>
+        /// <param name="spreadX">X 方向离散度（标准差）</param>
+        /// <param name="spreadY">Y 方向离散度（标准差）</param>
+        private static ChartSeries CreateCluster(int count, string name, SKColor color,
+                                                 float centerX, float centerY, float spreadX, float spreadY)
         {
             var points = new Point2[count];
 
             for (int i = 0; i < count; i++)
             {
-                float y = amplitude * MathF.Sin(i * frequency + phase)
-                        + amplitude * 0.28f * MathF.Sin(i * frequency * 3.7f + phase)
-                        + (Random.Shared.NextSingle() - 0.5f) * noise;
-
-                points[i] = new Point2(i, y);
+                points[i] = new Point2(
+                    centerX + NextGaussian() * spreadX,
+                    centerY + NextGaussian() * spreadY);
             }
 
             return new ChartSeries
@@ -139,6 +138,19 @@ namespace 小玩意.ViewModel
                 Color = color,
                 Points = points
             };
+        }
+
+        /// <summary>
+        /// 标准正态分布随机数（Box-Muller）。
+        /// 作用：让簇内的点围绕中心呈高斯分布，而不是均匀铺满一个矩形。
+        /// 目的：均匀分布看不出"密度渐变"，高斯分布才能体现中心密、边缘疏。
+        /// </summary>
+        private static float NextGaussian()
+        {
+            double u1 = 1.0 - Random.Shared.NextDouble();
+            double u2 = Random.Shared.NextDouble();
+
+            return (float)(Math.Sqrt(-2.0 * Math.Log(u1)) * Math.Sin(2.0 * Math.PI * u2));
         }
 
         #endregion
