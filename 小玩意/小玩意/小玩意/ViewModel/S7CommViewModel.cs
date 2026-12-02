@@ -25,24 +25,29 @@ namespace 小玩意.ViewModel
 
 
         private static readonly Logger logger = LogManager.GetCurrentClassLogger();
+
         /// <summary>
-        /// 当前选中设备的索引
+        /// 当前选中的设备行。
+        /// 说明：类型是 PlcDeviceItem 而不是 S7Model——前者在配置对象外面包了一层，
+        ///      额外承载连接状态与显示文字。配置本身不参与界面状态，两者分开更清楚。
         /// </summary>
-        private S7Model _selectedSide;
-        public S7Model SelectedSide
+        private PlcDeviceItem? _selectedSide;
+
+        public PlcDeviceItem? SelectedSide
         {
             get => _selectedSide;
-            set =>
-
-                SetProperty(ref _selectedSide, value);
-
-
+            set => SetProperty(ref _selectedSide, value);
         }
+
         /// <summary>
-        /// 注意！ 使用 ObservableCollection 这个集合时 需要先实例化 PLC设备集合 这里配置了多少个就代表实际有多少个PLC设备
+        /// 当前品牌的设备列表。
+        /// 作用：绑定到界面的设备清单，配置了多少台就有多少行。
+        /// 目的：集合类型用 PlcDeviceItem，界面可以直接读到连接状态；
+        ///      直接用 S7Model 的话，连接状态就没地方存（配置对象不该承载运行时状态）。
         /// </summary>
-        public ObservableCollection<S7Model>? _myDevice;
-        public ObservableCollection<S7Model>? MyDevice
+        public ObservableCollection<PlcDeviceItem>? _myDevice;
+
+        public ObservableCollection<PlcDeviceItem>? MyDevice
         {
             get => _myDevice;
             set
@@ -142,7 +147,7 @@ namespace 小玩意.ViewModel
                     d.DeviceBrand?.Contains(_brandKey, StringComparison.OrdinalIgnoreCase) == true);
             }
 
-            MyDevice = new ObservableCollection<S7Model>(source);
+            MyDevice = new ObservableCollection<PlcDeviceItem>(source.Select(d => new PlcDeviceItem(d)));
 
             // 作用：默认选中第一台设备。
             // 目的：点位读取是围绕"当前选中设备"进行的，不预选的话打开面板后点位区一直空着，
@@ -152,7 +157,7 @@ namespace 小玩意.ViewModel
 
         /// <summary>
         /// 把通讯对象的在线状态回写到设备条目上。
-        /// 作用：逐台按地址比对，更新 S7Model.IsConnected，由它通知界面刷新状态点与文字。
+        /// 作用：逐台按地址比对，更新 PlcDeviceItem.IsConnected，由它通知界面刷新状态点与文字。
         /// 目的：连接由后台自动完成，界面必须能逐台看到结果——只看底部的总台数，
         ///      没法判断具体是哪一台没连上，而"六台掉一台"和"全部掉线"的处置方式完全不同。
         /// 说明：先把两个集合都取成快照再遍历。自动连接是在并行线程里往通讯对象集合写入的，
@@ -163,11 +168,11 @@ namespace 小玩意.ViewModel
             IPlccommiunctionCommand[] commands = ConnectDeviceViewModel._siemens?.ToArray()
                 ?? Array.Empty<IPlccommiunctionCommand>();
 
-            S7Model[] devices = MyDevice?.ToArray() ?? Array.Empty<S7Model>();
+            PlcDeviceItem[] devices = MyDevice?.ToArray() ?? Array.Empty<PlcDeviceItem>();
 
-            foreach (S7Model device in devices)
+            foreach (PlcDeviceItem device in devices)
             {
-                device.IsConnected = commands.Any(o => o.Address == device.S7Address && o.IsConnected);
+                device.IsConnected = commands.Any(o => o.Address == device.Ip && o.IsConnected);
             }
         }
 
@@ -262,7 +267,7 @@ namespace 小玩意.ViewModel
                             // 目的：集合类型是 IPlccommiunctionCommand，用 Address 属性筛选即可，
                             //      不必转回 Siemens 去读私有字段——这正是这层契约存在的意义。
                             IPlccommiunctionCommand? target = ConnectDeviceViewModel._siemens?
-                                .FirstOrDefault(o => o.Address == SelectedSide.S7Address);
+                                .FirstOrDefault(o => o.Address == SelectedSide.Ip);
 
                             List<S7ValueModel> readValues;
 

@@ -215,8 +215,8 @@
                                     <ColumnDefinition Width="1*"/>
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Text="{Binding DeviceName}" Style="{StaticResource DetailCellStyle}"/>
-                                <TextBlock Grid.Column="1" Text="{Binding DeviceBrand}" Style="{StaticResource DetailCellStyle}"/>
-                                <TextBlock Grid.Column="2" Text="{Binding S7Address}" Style="{StaticResource DetailCellStyle}"/>
+                                <TextBlock Grid.Column="1" Text="{Binding Model}" Style="{StaticResource DetailCellStyle}"/>
+                                <TextBlock Grid.Column="2" Text="{Binding Ip}" Style="{StaticResource DetailCellStyle}"/>
 
                                 <!--
                                     连接状态标识。
