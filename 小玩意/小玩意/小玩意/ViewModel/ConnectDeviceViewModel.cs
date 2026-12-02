@@ -4,6 +4,7 @@ using NLog;
 using System.Collections.ObjectModel;
 using System.Windows;
 using System.Windows.Input;
+using System.IO.Ports;
 using 小玩意.Comm;
 using 小玩意.Model;
 
@@ -577,49 +578,103 @@ namespace 小玩意.ViewModel
         /// <returns>通讯对象；型号无法识别或缺少地址时返回 null</returns>
         private static IPlccommiunctionCommand? CreateDevice(S7Model device)
         {
-            // 没有地址就无从连接，直接返回 null 由调用方记日志跳过，
-            // 而不是构造一个地址为空的驱动对象去撞库
+            // 作用：按配置里的协议创建驱动，不再按品牌。
+            // 目的：品牌只说明"哪家的设备"，真正决定怎么通讯的是协议。
+            //      按品牌分派时，"禾川"要单独一个类、"台达"又得再来一个，
+            //      而它们本质都是 ModbusTcpNet——同一套逻辑按品牌复制了 N 份。
+            //      改成按协议分派后，所有走同一协议的设备共用一个实现。
+            CommProtocol protocol = ProtocolCatalog.Detect(device);
+
+            // 端口优先用配置值；没填时按协议默认端口兜底。
+            // 用 0 去连不是"使用默认端口"，驱动会直接判定连接失败
+            int port = device.Port > 0 ? device.Port : DefaultPort(protocol);
+
+            try
+            {
+                switch (protocol)
+                {
+                    case CommProtocol.SiemensS7:
+                        return WithIp(device, ip => new Siemens(device.CpuType, ip, device.S7Rack, device.S7Slot));
+
+                    case CommProtocol.MitsubishiMc:
+                        return WithIp(device, ip => new SanLing(ip, port));
+
+                    case CommProtocol.PanasonicMc:
+                        return WithIp(device, ip => new PanasonicComm(ip, port));
+
+                    case CommProtocol.InovanceAm:
+                        return WithIp(device, ip => new InovanceComm(ip, port));
+
+                    case CommProtocol.OmronFins:
+                        return WithIp(device, ip => new OmronComm(ip, port));
+
+                    case CommProtocol.ModbusTcp:
+                        return WithIp(device, ip => new ModbusTcpComm(ip, port));
+
+                    case CommProtocol.Tcp:
+                        return WithIp(device, ip => new TcpClient(ip, port));
+
+                    case CommProtocol.ModbusRtu:
+                        return CreateSerial(device);
+
+                    default:
+                        logger.Warn($"设备 {device.DeviceName} 的协议 {protocol} 暂无对应驱动");
+                        return null;
+                }
+            }
+            catch (Exception ex)
+            {
+                // 单个驱动构造失败（参数不合法等）不该让整批设备都连不上
+                logger.Error(ex, $"设备 {device.DeviceName}（协议 {protocol}）创建通讯对象失败");
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// 地址非空时才创建驱动。
+        /// 作用：统一挡住"没有 IP 却去建连"的情况。
+        /// 目的：各驱动构造时直接拿 IP 用，传空串不会当场报错，而是在连接阶段超时；
+        ///      那种失败看起来像"设备没上电"，实际原因是配置漏填，排查方向完全不同。
+        /// </summary>
+        private static IPlccommiunctionCommand? WithIp(S7Model device, Func<string, IPlccommiunctionCommand> factory)
+        {
             if (string.IsNullOrWhiteSpace(device.S7Address)) return null;
 
-            string brand = device.DeviceBrand ?? string.Empty;
-
-            // 端口优先用配置值；配置没填时按各协议默认端口兜底，
-            // 避免用 0 去连（0 不是合法端口，驱动会直接报连接失败）
-            int port = device.Port;
-
-            if (brand.Contains("Siemens", StringComparison.OrdinalIgnoreCase))
-            {
-                return new Siemens(device.CpuType, device.S7Address, device.S7Rack, device.S7Slot);
-            }
-
-            if (brand.Contains("SanLing", StringComparison.OrdinalIgnoreCase)
-                || brand.Contains("Mitsubishi", StringComparison.OrdinalIgnoreCase))
-            {
-                return new SanLing(device.S7Address, port > 0 ? port : 6000);
-            }
-
-            if (brand.Contains("Panasonic", StringComparison.OrdinalIgnoreCase))
-            {
-                return new PanasonicComm(device.S7Address, port > 0 ? port : 5007);
-            }
-
-            if (brand.Contains("Inovance", StringComparison.OrdinalIgnoreCase))
-            {
-                return new InovanceComm(device.S7Address, port > 0 ? port : 502);
-            }
-
-            if (brand.Contains("Omron", StringComparison.OrdinalIgnoreCase))
-            {
-                return new OmronComm(device.S7Address, port > 0 ? port : 9600);
-            }
-
-            if (brand.Contains("Hechuan", StringComparison.OrdinalIgnoreCase))
-            {
-                return new HechuanComm(device.S7Address, port > 0 ? port : 502);
-            }
-
-            return null;
+            return factory(device.S7Address);
         }
+
+        /// <summary>
+        /// 创建串口 Modbus 驱动。
+        /// 作用：把配置里的串口号与波特率映射到驱动参数，其余串口参数取工业现场最常见的组合。
+        /// 目的：配置表只有串口号和波特率两列，没有校验位/停止位/数据位；
+        ///      这里按 8-N-1（8 数据位、无校验、1 停止位）补齐。
+        ///      现场设备如果不是这个组合，需要先在配置表加列，再从这里传进去。
+        /// </summary>
+        private static IPlccommiunctionCommand? CreateSerial(S7Model device)
+        {
+            if (string.IsNullOrWhiteSpace(device.SerialPortName)) return null;
+
+            return new ModbusComm(
+                baudRate: device.BaudRate > 0 ? device.BaudRate : 9600,
+                portName: device.SerialPortName,
+                parity: Parity.None,
+                stopBits: StopBits.One,
+                dataBits: 8,
+                readTimeout: 1000);
+        }
+
+        /// <summary>配置未填端口时各协议使用的默认端口</summary>
+        private static int DefaultPort(CommProtocol protocol) => protocol switch
+        {
+            CommProtocol.SiemensS7 => 102,
+            CommProtocol.MitsubishiMc => 6000,
+            CommProtocol.PanasonicMc => 5007,
+            CommProtocol.InovanceAm => 502,
+            CommProtocol.OmronFins => 9600,
+            CommProtocol.ModbusTcp => 502,
+            CommProtocol.Tcp => 5000,
+            _ => 0
+        };
 
         #endregion
     }

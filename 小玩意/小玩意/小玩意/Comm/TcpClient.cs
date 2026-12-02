@@ -29,6 +29,21 @@ namespace 小玩意.Comm
         private int _port;
 
         /// <summary>
+        /// 用指定地址构造，但不建立连接。
+        /// 作用：让统一工厂能像创建其他驱动那样先创建对象，再由调用方决定何时连接。
+        /// 目的：原先只能通过 ConnectAsync 同时完成"设置地址 + 建连"，
+        ///      而工厂方法是同步的、也不该决定连接时机；
+        ///      有了这个重载，Connect() 就能按已保存的地址连接。
+        /// </summary>
+        /// <param name="host">服务端 IP</param>
+        /// <param name="port">服务端端口</param>
+        public TcpClient(string host, int port)
+        {
+            _host = host;
+            _port = port;
+        }
+
+        /// <summary>
         /// 设备地址。
         /// 作用：契约要求提供地址，用于上层按地址筛选对象。
         /// 目的：TCP 设备没有寄存器地址，这里用「IP:端口」表达它在网络上的位置，
