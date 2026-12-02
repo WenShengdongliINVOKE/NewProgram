@@ -502,6 +502,36 @@ namespace 小玩意.ViewModel
         }
 
         /// <summary>
+        /// 页面被切走时挂起。
+        /// 作用：停掉详情模型的常驻读取循环，并释放面板引用。
+        /// 目的：页面实例由 MainWindow 缓存，切走并不会销毁它；
+        ///      不停循环的话，程序停在「轴控制」页时后台仍在每 300ms 读一次 PLC，
+        ///      既占着一个控制器连接，也白白烧 CPU。
+        /// </summary>
+        public void Suspend()
+        {
+            if (_plcDetail is null) return;
+
+            _plcDetail.Stop();
+            _plcDetail = null;
+            OnPropertyChanged(nameof(PlcDetail));
+        }
+
+        /// <summary>
+        /// 页面重新显示时恢复。
+        /// 作用：按当前选中项重建详情模型。
+        /// 目的：Suspend 已经把旧模型的循环停掉，那个实例不能再用（循环已退出）；
+        ///      不重建的话回到本页会看到一个空面板，用户会以为设备全丢了。
+        /// </summary>
+        public void Resume()
+        {
+            // 面板还在说明本次是首次显示（构造时已经建好），不必再重建一次
+            if (PlcDetail is not null) return;
+
+            WakeUpPlcDetail();
+        }
+
+        /// <summary>
         /// 选中项变化后，通知所有派生属性刷新。
         /// 作用：一次性把右侧面板依赖的属性都标脏。
         /// 目的：派生属性是计算得到的，不会自动收到变更通知；

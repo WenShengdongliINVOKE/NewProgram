@@ -59,6 +59,19 @@
   </ItemGroup>
 
   <!--
+    日志配置。
+    作用：把 nlog.config 复制到输出目录根下。
+    目的：NLog 只在 exe 同级目录找 nlog.config；不复制的话它会退回内置默认配置
+          （只输出到控制台和调试器），`logs` 目录根本不会生成。
+          后果很隐蔽——程序本身运行完全正常，但现场出问题时没有任何日志可查，
+          而代码里的 logger.Error 明明都写了，看起来像是"日志没生效"。
+  -->
+  <ItemGroup>
+    <None Remove="nlog.config" />
+    <None Include="nlog.config" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!--
     正运动控制器的原生驱动库。
     作用：把 Zmotion 目录下的 dll 复制到输出目录。
     目的：轴控制页通过 DllImport 调用 zauxdll.dll，该 dll 必须和 exe 在同一目录；
