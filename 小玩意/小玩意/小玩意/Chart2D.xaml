@@ -40,7 +40,7 @@
 
                 <StackPanel VerticalAlignment="Center">
                     <TextBlock Text="数据图表" FontSize="21" FontWeight="SemiBold" Foreground="#FF111827"/>
-                    <TextBlock Text="多组散点同时呈现 · 每组一种颜色 · 滚轮缩放 / 拖拽平移"
+                    <TextBlock Text="多条曲线同时呈现 · 每条一种颜色 · 滚轮缩放 / 拖拽平移"
                                FontSize="12" Foreground="#FF6B7280" Margin="0,4,0,0"/>
                 </StackPanel>
 
@@ -73,8 +73,8 @@
             <Border Grid.Column="0" Background="White" CornerRadius="8" Padding="18">
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Top" Margin="0,0,0,12">
-                        <TextBlock Text="数据分组" FontSize="14" FontWeight="SemiBold" Foreground="#FF374151"/>
-                        <TextBlock Text="取消勾选可隐藏该组，便于单独观察分布"
+                        <TextBlock Text="数据曲线" FontSize="14" FontWeight="SemiBold" Foreground="#FF374151"/>
+                        <TextBlock Text="取消勾选可隐藏该条，便于单独观察走势"
                                    FontSize="11" Foreground="#FF9CA3AF" Margin="0,4,0,0"/>
                     </StackPanel>
 
@@ -118,7 +118,8 @@
 
             <!-- 右侧：平面画布 -->
             <Border Grid.Column="1" Margin="16,0,0,0"
-                    Background="#FF1B1D24" CornerRadius="8" ClipToBounds="True">
+                    Background="White" BorderBrush="#FFE5E7EB" BorderThickness="1"
+                    CornerRadius="8" ClipToBounds="True">
                 <skia:SKElement x:Name="Surface"
                                 PaintSurface="OnPaintSurface"
                                 MouseLeftButtonDown="OnMouseDown"

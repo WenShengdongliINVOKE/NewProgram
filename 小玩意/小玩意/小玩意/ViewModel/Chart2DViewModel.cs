@@ -64,30 +64,27 @@ namespace 小玩意.ViewModel
 
         /// <summary>
         /// 重新生成模拟数据。
-        /// 作用：在二维平面上生成六组不同位置、不同离散度的散点。
-        /// 目的：散点图看的是"分布"——哪里密、哪里疏、各组之间有没有分界。
-        ///      六组点分布在平面的不同区域，靠颜色区分，正好检验十万点量级下
-        ///      密集区的重叠程度与各组是否还能一眼分辨。
-        /// 说明：总点数固定为十万，各组均分，
-        ///      调整某一组时不会把整体性能基准带偏。
+        /// 作用：生成四条形态各异的曲线，模拟一台设备的联动运行记录。
+        /// 目的：纯正弦波看起来像信号发生器输出，不像现场采到的数据；
+        ///      真实的运行曲线有上升段、平台期、突变和回落，还夹着测量噪声。
+        ///      四条线分别对应温度、压力、流量、转速，便于用同一张图判断
+        ///      各参数之间是否同步变化。
+        /// 说明：总点数固定为十万，按比例分配；X 为采样点序号（代表时间）。
         /// </summary>
         private void Regenerate()
         {
             Stopwatch sw = Stopwatch.StartNew();
 
-            // 整除会有余数（100000 % 6 = 4），把余数并入最后一组，
-            // 否则总数永远差几个，状态栏显示的就不是整数万
-            int perSeries = TotalPointBudget / 6;
-            int remainder = TotalPointBudget % 6;
+            // 整除会有余数（100000 % 4 = 0），这里仍做兜底，避免以后改总数时丢点
+            int perSeries = TotalPointBudget / 4;
+            int remainder = TotalPointBudget % 4;
 
             var generated = new List<ChartSeries>
             {
-                CreateCluster(perSeries, "组 A", new SKColor(0xFF, 0x4D, 0x6D), 32f, 68f, 9f, 6f),
-                CreateCluster(perSeries, "组 B", new SKColor(0x4E, 0xA8, 0xFF), 74f, 30f, 7f, 11f),
-                CreateCluster(perSeries, "组 C", new SKColor(0xFF, 0xC5, 0x3D), 50f, 82f, 12f, 5f),
-                CreateCluster(perSeries, "组 D", new SKColor(0x52, 0xD2, 0x73), 22f, 26f, 8f, 14f),
-                CreateCluster(perSeries, "组 E", new SKColor(0xB9, 0x8B, 0xFF), 86f, 72f, 6f, 16f),
-                CreateCluster(perSeries + remainder, "组 F", new SKColor(0x4E, 0xD8, 0xD0), 58f, 48f, 14f, 9f)
+                CreateTemperature(perSeries + remainder),
+                CreatePressure(perSeries),
+                CreateFlow(perSeries),
+                CreateSpeed(perSeries)
             };
 
             Series.Clear();
@@ -102,55 +99,147 @@ namespace 小玩意.ViewModel
             ComputeDataRange(generated);
             ResetView();
 
-            StatusText = $"已生成 {TotalPoints:N0} 个点，共 {generated.Count} 组 · 耗时 {sw.ElapsedMilliseconds} ms";
+            StatusText = $"已生成 {TotalPoints:N0} 个点，共 {generated.Count} 条曲线 · 耗时 {sw.ElapsedMilliseconds} ms";
         }
 
         /// <summary>
-        /// 生成一簇散点。
-        /// 作用：以给定中心为均值、按高斯分布撒点。
-        /// 目的：真实测量数据总是围绕某个值聚集、边缘稀疏，
-        ///      均匀分布看起来像一块色块，高斯分布才能体现"密度往中心递增"。
-        /// 说明：X 与 Y 的离散度分别可控，用不同的横纵比例形成椭圆形分布，
-        ///      比正圆更像真实数据（两个方向的相关性通常不一样）。
+        /// 温度曲线：冷启动上升 → 长时间保温 → 末段轻微回落。
+        /// 作用：用分段线性 + 平滑过渡还原一条典型的温控记录。
+        /// 目的：这种"爬坡—平台—回落"的形状是现场最容易辨认的，
+        ///      一眼就能看出设备处于哪个阶段，比均匀波动更有信息量。
         /// </summary>
-        /// <param name="count">点数</param>
-        /// <param name="name">组名</param>
-        /// <param name="color">点的颜色</param>
-        /// <param name="centerX">簇中心 X</param>
-        /// <param name="centerY">簇中心 Y</param>
-        /// <param name="spreadX">X 方向离散度（标准差）</param>
-        /// <param name="spreadY">Y 方向离散度（标准差）</param>
-        private static ChartSeries CreateCluster(int count, string name, SKColor color,
-                                                 float centerX, float centerY, float spreadX, float spreadY)
+        private static ChartSeries CreateTemperature(int count)
         {
             var points = new Point2[count];
 
             for (int i = 0; i < count; i++)
             {
-                points[i] = new Point2(
-                    centerX + NextGaussian() * spreadX,
-                    centerY + NextGaussian() * spreadY);
+                float t = i / (float)count;
+
+                float y;
+                if (t < 0.28f)
+                {
+                    // 升温段：先快后慢，接近目标值时速率下降
+                    float k = t / 0.28f;
+                    y = 22f + 62f * (1f - MathF.Pow(1f - k, 2.2f));
+                }
+                else if (t < 0.82f)
+                {
+                    // 保温段：围绕 84 小幅波动
+                    y = 84f + MathF.Sin(i * 0.004f) * 1.2f;
+                }
+                else
+                {
+                    // 回落段
+                    float k = (t - 0.82f) / 0.18f;
+                    y = 84f - 18f * k;
+                }
+
+                points[i] = new Point2(i, y + (Random.Shared.NextSingle() - 0.5f) * 0.7f);
             }
 
             return new ChartSeries
             {
-                Name = name,
-                Color = color,
+                Name = "温度",
+                Color = new SKColor(0xDC, 0x26, 0x26),
                 Points = points
             };
         }
 
         /// <summary>
-        /// 标准正态分布随机数（Box-Muller）。
-        /// 作用：让簇内的点围绕中心呈高斯分布，而不是均匀铺满一个矩形。
-        /// 目的：均匀分布看不出"密度渐变"，高斯分布才能体现中心密、边缘疏。
+        /// 压力曲线：阶梯式升压。
+        /// 作用：每到一个台阶就稳定一段时间，再跳到下一个台阶。
+        /// 目的：阶梯形状与温度的平滑曲线形成对比，
+        ///      用来检验图表能否同时表达"连续变化"与"突变"两种数据特征。
         /// </summary>
-        private static float NextGaussian()
+        private static ChartSeries CreatePressure(int count)
         {
-            double u1 = 1.0 - Random.Shared.NextDouble();
-            double u2 = Random.Shared.NextDouble();
+            var points = new Point2[count];
 
-            return (float)(Math.Sqrt(-2.0 * Math.Log(u1)) * Math.Sin(2.0 * Math.PI * u2));
+            for (int i = 0; i < count; i++)
+            {
+                float t = i / (float)count;
+
+                // 六个台阶，每级升 14 左右
+                int step = Math.Min((int)(t * 6f), 5);
+                float y = 12f + step * 14f;
+
+                points[i] = new Point2(i, y + (Random.Shared.NextSingle() - 0.5f) * 1.6f);
+            }
+
+            return new ChartSeries
+            {
+                Name = "压力",
+                Color = new SKColor(0x25, 0x63, 0xEB),
+                Points = points
+            };
+        }
+
+        /// <summary>
+        /// 流量曲线：随机游走 + 均值回归。
+        /// 作用：每一步在上一步基础上随机偏移，同时被拉回基准值附近。
+        /// 目的：真实流量既不会恒定也不该无限漂移，这种"抖动但围绕某个值"的形态
+        ///      是现场仪表最常见的读数表现。
+        /// </summary>
+        private static ChartSeries CreateFlow(int count)
+        {
+            var points = new Point2[count];
+
+            const float baseline = 48f;
+            float current = baseline;
+
+            for (int i = 0; i < count; i++)
+            {
+                // 随机步进 + 回归项：偏离基准越远，回拉越强
+                current += (Random.Shared.NextSingle() - 0.5f) * 0.9f;
+                current += (baseline - current) * 0.0008f;
+
+                points[i] = new Point2(i, current);
+            }
+
+            return new ChartSeries
+            {
+                Name = "流量",
+                Color = new SKColor(0x16, 0xA3, 0x4A),
+                Points = points
+            };
+        }
+
+        /// <summary>
+        /// 转速曲线：多次平滑加减速。
+        /// 作用：用多段 S 形过渡串起"加速—匀速—减速"的过程。
+        /// 目的：转速不可能瞬间跳变，S 形过渡比直线更接近真实伺服或电机的响应，
+        ///      同时这条线会覆盖很宽的纵向范围，用来检验刻度跨度较大时的可读性。
+        /// </summary>
+        private static ChartSeries CreateSpeed(int count)
+        {
+            var points = new Point2[count];
+
+            // 每段的目标值，形成 0 → 95 → 30 → 80 → 10 的往复
+            float[] targets = { 0f, 95f, 30f, 80f, 10f };
+            int segments = targets.Length - 1;
+
+            for (int i = 0; i < count; i++)
+            {
+                float t = i / (float)count;
+                float scaled = t * segments;
+                int seg = Math.Min((int)scaled, segments - 1);
+                float local = scaled - seg;
+
+                // smoothstep 让段与段之间平滑衔接，而不是硬折角
+                float eased = local * local * (3f - 2f * local);
+
+                float y = targets[seg] + (targets[seg + 1] - targets[seg]) * eased;
+
+                points[i] = new Point2(i, y + (Random.Shared.NextSingle() - 0.5f) * 1.2f);
+            }
+
+            return new ChartSeries
+            {
+                Name = "转速",
+                Color = new SKColor(0xEA, 0x58, 0x0C),
+                Points = points
+            };
         }
 
         #endregion

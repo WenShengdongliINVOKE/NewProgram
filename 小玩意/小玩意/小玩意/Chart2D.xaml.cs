@@ -1,4 +1,4 @@
-using SkiaSharp;
+﻿using SkiaSharp;
 using SkiaSharp.Views.Desktop;
 using SkiaSharp.Views.WPF;
 using System.Windows;
@@ -36,14 +36,6 @@ namespace 小玩意
         /// <summary>上一次鼠标位置，用于计算拖动增量</summary>
         private Point _lastMouse;
 
-        /// <summary>
-        /// 复用的点缓冲。
-        /// 作用：每帧把数据投影成 SKPoint 时不再新建数组。
-        /// 目的：十万点每帧分配一次数组，拖动时每秒产生几十兆垃圾，
-        ///      Gen0 回收虽然快，但频繁触发会造成可感知的卡顿。
-        /// </summary>
-        private SKPoint[] _pointBuffer = Array.Empty<SKPoint>();
-
         public Chart2D()
         {
             InitializeComponent();
@@ -71,7 +63,7 @@ namespace 小玩意
         /// </summary>
         public void RenderFrame(SKCanvas canvas, int width, int height)
         {
-            canvas.Clear(new SKColor(0x1B, 0x1D, 0x24));
+            canvas.Clear(SKColors.White);
 
             if (width <= 1 || height <= 1) return;
 
@@ -103,7 +95,7 @@ namespace 小玩意
         {
             using var gridPaint = new SKPaint
             {
-                Color = new SKColor(0xFF, 0xFF, 0xFF, 0x14),
+                Color = new SKColor(0xEE, 0xF0, 0xF3),
                 StrokeWidth = 1f,
                 IsAntialias = false,
                 Style = SKPaintStyle.Stroke
@@ -111,7 +103,7 @@ namespace 小玩意
 
             using var axisPaint = new SKPaint
             {
-                Color = new SKColor(0xFF, 0xFF, 0xFF, 0x3A),
+                Color = new SKColor(0xD1, 0xD5, 0xDB),
                 StrokeWidth = 1f,
                 IsAntialias = false,
                 Style = SKPaintStyle.Stroke
@@ -119,7 +111,7 @@ namespace 小玩意
 
             using var textPaint = new SKPaint
             {
-                Color = new SKColor(0xFF, 0xFF, 0xFF, 0x8C),
+                Color = new SKColor(0x6B, 0x72, 0x80),
                 TextSize = 12f,
                 IsAntialias = true,
                 Typeface = SKTypeface.FromFamilyName("Microsoft YaHei")
@@ -167,10 +159,12 @@ namespace 小玩意
         }
 
         /// <summary>
-        /// 按组画散点。
-        /// 作用：把每组的点投影到屏幕后一次性画成圆点。
-        /// 目的：一组点一次 DrawPoints 调用，十万点也只是一次绘制指令；
-        ///      逐点 DrawCircle 会产生同样多的绘制调用，速度差一个量级。
+        /// 按序列画折线。
+        /// 作用：先把每条曲线的点按屏幕像素列聚合，再连成折线。
+        /// 目的：十万点铺在一千多像素宽里，平均每个像素列压着二十多个点，
+        ///      直接连线会让线条被反复覆盖、粗成一片色带，看起来像填充块而不是折线。
+        ///      按列只保留该列的最高点和最低点，绘制量降到两千次左右，
+        ///      既保住尖峰不丢，又让线条保持清晰。
         /// </summary>
         private void DrawSeries(SKCanvas canvas)
         {
@@ -181,38 +175,95 @@ namespace 小玩意
             {
                 if (!series.IsVisible || series.Count == 0) continue;
 
-                // 缓冲长度必须与本次点数完全一致：DrawPoints 会画完整数组，
-                // 多出来的元素会落到 (0,0)，画面角落出现一个莫名其妙的点。
-                // 同一批分组点数相同，因此只在首次或点数变化时分配，之后一直复用。
-                if (_pointBuffer.Length != series.Count)
-                {
-                    _pointBuffer = new SKPoint[series.Count];
-                }
+                using SKPath path = BuildDownsampledPath(series, viewWidth, viewHeight);
 
-                for (int i = 0; i < series.Count; i++)
-                {
-                    Point2 p = series.Points[i];
+                if (path.PointCount == 0) continue;
 
-                    float screenX = _plotRect.Left + (p.X - _viewModel.ViewXMin) / viewWidth * _plotRect.Width;
-                    float screenY = _plotRect.Bottom - (p.Y - _viewModel.ViewYMin) / viewHeight * _plotRect.Height;
-
-                    _pointBuffer[i] = new SKPoint(screenX, screenY);
-                }
-
-                using var dotPaint = new SKPaint
+                using var linePaint = new SKPaint
                 {
                     Color = series.Color,
-                    // 十万点里大部分会相互覆盖，点再大就糊成一团色块；
-                    // 2.6 是"单点可辨"与"簇的轮廓清晰"之间的平衡
-                    StrokeWidth = 2.6f,
+                    StrokeWidth = 1.6f,
                     IsAntialias = true,
+                    Style = SKPaintStyle.Stroke,
+                    StrokeJoin = SKStrokeJoin.Round,
                     StrokeCap = SKStrokeCap.Round
                 };
 
-                canvas.DrawPoints(SKPointMode.Points, _pointBuffer, dotPaint);
+                canvas.DrawPath(path, linePaint);
             }
         }
 
+        /// <summary>
+        /// 把一条曲线降采样成折线路径。
+        /// 作用：按屏幕像素列分组，每列只保留最高点和最低点，再按列顺序连起来。
+        /// 目的：峰谷一定落在极值上，保留它们就不会丢掉毛刺与突变；
+        ///      中间那些几乎重合的点丢掉也不影响走势判断。
+        /// 说明：纵向超出绘图区的点不跳过——那些正是越界的尖峰，
+        ///      跳过后曲线会在边界处被"削平"，看起来像数据被截断。
+        /// </summary>
+        private SKPath BuildDownsampledPath(ChartSeries series, float viewWidth, float viewHeight)
+        {
+            var path = new SKPath();
+
+            int currentColumn = int.MinValue;
+            float columnX = 0f;
+            float columnMinY = 0f;
+            float columnMaxY = 0f;
+            bool started = false;
+
+            // 把当前列的两个极值点接到路径上
+            void FlushColumn()
+            {
+                if (currentColumn == int.MinValue) return;
+
+                if (!started)
+                {
+                    path.MoveTo(columnX, columnMinY);
+                    started = true;
+                }
+                else
+                {
+                    path.LineTo(columnX, columnMinY);
+                }
+
+                // 同一列内再连到最高点，画出这一列的纵向跨度；
+                // 两者相等说明这列只有一个点或完全水平，不必重复画
+                if (MathF.Abs(columnMaxY - columnMinY) > 0.5f)
+                {
+                    path.LineTo(columnX, columnMaxY);
+                }
+            }
+
+            foreach (Point2 p in series.Points)
+            {
+                float screenX = _plotRect.Left + (p.X - _viewModel.ViewXMin) / viewWidth * _plotRect.Width;
+                float screenY = _plotRect.Bottom - (p.Y - _viewModel.ViewYMin) / viewHeight * _plotRect.Height;
+
+                // 完全在绘图区左右之外的点跳过
+                if (screenX < _plotRect.Left - 1f || screenX > _plotRect.Right + 1f) continue;
+
+                int column = (int)(screenX - _plotRect.Left);
+
+                if (column != currentColumn)
+                {
+                    FlushColumn();
+
+                    currentColumn = column;
+                    columnX = screenX;
+                    columnMinY = screenY;
+                    columnMaxY = screenY;
+                }
+                else
+                {
+                    if (screenY < columnMinY) columnMinY = screenY;
+                    if (screenY > columnMaxY) columnMaxY = screenY;
+                }
+            }
+
+            FlushColumn();
+
+            return path;
+        }
         /// <summary>
         /// 画左下角信息叠层。
         /// 作用：提示当前可见几组数据，全部隐藏时给出说明。
@@ -224,15 +275,15 @@ namespace 小玩意
 
             using var paint = new SKPaint
             {
-                Color = new SKColor(0xFF, 0xFF, 0xFF, 0x99),
+                Color = new SKColor(0x9C, 0xA3, 0xAF),
                 TextSize = 13f,
                 IsAntialias = true,
                 Typeface = SKTypeface.FromFamilyName("Microsoft YaHei")
             };
 
             string hint = visible == 0
-                ? "所有分组均已隐藏，请在左侧勾选"
-                : $"显示 {visible} 组 · {_viewModel.TotalPointsText} · 滚轮缩放 / 拖拽平移";
+                ? "所有曲线均已隐藏，请在左侧勾选"
+                : $"显示 {visible} 条曲线 · {_viewModel.TotalPointsText} · 滚轮缩放 / 拖拽平移";
 
             canvas.DrawText(hint, 16, height - 12, paint);
         }
