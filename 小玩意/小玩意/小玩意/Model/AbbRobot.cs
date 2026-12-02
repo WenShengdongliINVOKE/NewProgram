@@ -1,4 +1,4 @@
-﻿namespace 小玩意.PlcModel
+﻿namespace 小玩意.Model
 {
     /// <summary>
     /// ABB 机器人（机器人设备，**不是 PLC**）。
@@ -9,8 +9,8 @@
     /// 因此本类**刻意不实现 IPlcCommunicationModel**：
     ///      若强行实现，GetPlcModels() 只能返回空集合或抛异常，
     ///      反而会让上层误以为机器人是可以按点位轮询的设备。
-    /// 建议：本类更适合放在 Comm/ 或 Model/ 下，当前留在 PlcModel 里是历史位置，
-    ///      后续整理时再迁移，避免有人把它当 PLC 品牌类处理。
+    /// 位置说明：原先放在 PlcModel 目录下，容易被当成"某个 PLC 品牌类"阅读；
+    ///      现已迁到 Model 目录，与设备模型放在一起。
     /// </summary>
     internal class AbbRobot
     {

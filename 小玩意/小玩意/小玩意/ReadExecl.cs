@@ -127,108 +127,28 @@ namespace 小玩意
                         rowIndex++;
                     }
                 }
-                ////读取Sheet3的数据
-                //using (var workbook = new XLWorkbook(filePath))
-                //{
-                //    // 获取第三个工作表（也可以按名称：workbook.Worksheet("Sheet1")）
-                //    var worksheet = workbook.Worksheet(3);
+                // 读取Sheet3：机器人点位
+                // 作用：机器人点位按「机器人名称」归属，名称与扫描结果里的控制器名对应。
+                // 目的：原先这段整块被注释掉，InitDevice 遍历 Sheet3 拿到的永远是空表，
+                //      界面上的机器人点位区一直空着——看起来像功能没做，其实是数据没读进来。
+                // 说明：表头只有 4 列（机器人名称 / 数据名称 / 数据类型 / 所属程序），
+                //      第 5 列补空串，以适配 Sheet3 的五元组结构。
+                using (var workbook = new XLWorkbook(filePath))
+                {
+                    var worksheet = workbook.Worksheet(3);
+                    var dataRows = worksheet.RowsUsed().Skip(1);
 
-                //    // 读取第一行作为标题
-                //    var headerRow = worksheet.Row(1); // 第1行是标题
-                //    var headers = new List<string>();
+                    foreach (var row in dataRows)
+                    {
+                        string robotName = Text(row, 1);
 
-                //    // 遍历第一行所有有内容的单元格，提取标题
-                //    foreach (var cell in headerRow.CellsUsed())
-                //    {
-                //        headers.Add(cell.Value.ToString().Trim());
-                //    }
+                        // 机器人名称为空的行无法归属到具体设备，跳过而不是塞给某个默认机器人
+                        if (string.IsNullOrWhiteSpace(robotName)) continue;
 
-                //    if (headers.Count == 0)
-                //    {
-                //        ErrorViewModel.Errornotice("❌ 第一行（标题行）为空，无法解析列名。", true, 1);
-                //        return null;
-                //    }
-
-                //    // 从第二行开始读取数据
-                //    var dataRows = worksheet.RowsUsed().Skip(1); // 跳过标题行
-
-                //    int rowIndex = 2; // 从 Excel 的第2行开始
-                //    foreach (var row in dataRows)
-                //    {
-                //        //Console.WriteLine($"📌 第 {rowIndex} 行数据：");
-                //        rowData.Sheet3.Add(new Tuple<string, string, string, string, string>(row.Cell(1).IsEmpty() ? "" : row.Cell(1).Value.ToString().Trim(), row.Cell(2).IsEmpty() ? "" : row.Cell(2).Value.ToString().Trim(), row.Cell(3).IsEmpty() ? "" : row.Cell(3).Value.ToString().Trim(), row.Cell(4).IsEmpty() ? "" : row.Cell(4).Value.ToString().Trim(), row.Cell(5).IsEmpty() ? "" : row.Cell(5).Value.ToString().Trim()));
-
-                //        rowIndex++;
-                //    }
-                //}
-                ////读取Sheet4的数据
-                //using (var workbook = new XLWorkbook(filePath))
-                //{
-                //    // 获取第四个工作表（也可以按名称：workbook.Worksheet("Sheet1")）
-                //    var worksheet = workbook.Worksheet(4);
-
-                //    // 读取第一行作为标题
-                //    var headerRow = worksheet.Row(1); // 第1行是标题
-                //    var headers = new List<string>();
-
-                //    // 遍历第一行所有有内容的单元格，提取标题
-                //    foreach (var cell in headerRow.CellsUsed())
-                //    {
-                //        headers.Add(cell.Value.ToString().Trim());
-                //    }
-
-                //    if (headers.Count == 0)
-                //    {
-                //        ErrorViewModel.Errornotice("❌ 第一行（标题行）为空，无法解析列名。", true, 1);
-                //        return null;
-                //    }
-
-                //    // 从第二行开始读取数据
-                //    var dataRows = worksheet.RowsUsed().Skip(1); // 跳过标题行
-
-                //    int rowIndex = 2; // 从 Excel 的第2行开始
-                //    foreach (var row in dataRows)
-                //    {
-                //        //Console.WriteLine($"📌 第 {rowIndex} 行数据：");
-                //        rowData.Sheet4.Add(new Tuple<string, string, string, string, string>(row.Cell(1).IsEmpty() ? "" : row.Cell(1).Value.ToString().Trim(), row.Cell(2).IsEmpty() ? "" : row.Cell(2).Value.ToString().Trim(), row.Cell(3).IsEmpty() ? "" : row.Cell(3).Value.ToString().Trim(), row.Cell(4).IsEmpty() ? "" : row.Cell(4).Value.ToString().Trim(), row.Cell(5).IsEmpty() ? "" : row.Cell(5).Value.ToString().Trim()));
-
-                //        rowIndex++;
-                //    }
-                //}
-                ////读取Sheet5的数据
-                //using (var workbook = new XLWorkbook(filePath))
-                //{
-                //    // 获取第五个工作表（也可以按名称：workbook.Worksheet("Sheet1")）
-                //    var worksheet = workbook.Worksheet(5);
-
-                //    // 读取第一行作为标题
-                //    var headerRow = worksheet.Row(1); // 第1行是标题
-                //    var headers = new List<string>();
-
-                //    // 遍历第一行所有有内容的单元格，提取标题
-                //    foreach (var cell in headerRow.CellsUsed())
-                //    {
-                //        headers.Add(cell.Value.ToString().Trim());
-                //    }
-
-                //    if (headers.Count == 0)
-                //    {
-                //        ErrorViewModel.Errornotice("❌ 第一行（标题行）为空，无法解析列名。", true, 1);
-                //        return null;
-                //    }
-
-                //    // 从第二行开始读取数据
-                //    var dataRows = worksheet.RowsUsed().Skip(1); // 跳过标题行
-
-                //    int rowIndex = 2; // 从 Excel 的第2行开始
-                //    foreach (var row in dataRows)
-                //    {
-                //        //Console.WriteLine($"📌 第 {rowIndex} 行数据：");
-                //        rowData.Sheet5.Add(new Tuple<string, string, string, string, string>(row.Cell(1).IsEmpty() ? "" : row.Cell(1).Value.ToString().Trim(), row.Cell(2).IsEmpty() ? "" : row.Cell(2).Value.ToString().Trim(), row.Cell(3).IsEmpty() ? "" : row.Cell(3).Value.ToString().Trim(), row.Cell(4).IsEmpty() ? "" : row.Cell(4).Value.ToString().Trim(), row.Cell(5).IsEmpty() ? "" : row.Cell(5).Value.ToString().Trim()));
-
-                //        rowIndex++;
-                //   }
-                //}
+                        rowData.Sheet3.Add(new Tuple<string, string, string, string, string>(
+                            robotName, Text(row, 2), Text(row, 3), Text(row, 4), string.Empty));
+                    }
+                }
 
                 return rowData;
             }
@@ -254,7 +174,10 @@ namespace 小玩意
         public static void WriteDataXlsx(SaveModel value)
         {
             //这里直接在方法里面去异步写入
-            Task.Factory.StartNew(() =>
+            // 作用：用 Task.Run 并显式丢弃返回的 Task。
+            // 目的：Task.Factory.StartNew 返回的 Task 无人观察，写文件失败时异常会静默消失；
+            //      Task.Run 语义更明确，异常由 App 注册的 UnobservedTaskException 统一记录。
+            _ = Task.Run(() =>
             {
                 //WriteExcel(value);
 

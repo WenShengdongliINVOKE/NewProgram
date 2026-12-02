@@ -171,29 +171,36 @@ namespace 小玩意.ViewModel
         /// </summary>
         private void S7ConnCommand()
         {
-            Task.Factory.StartNew(async () =>
-           {
-
-               if (InitDevice.DeviceModels is { Count: > 0 })
-               {
-                   foreach (var item in InitDevice.DeviceModels!)
-                   {
-                       // 构造函数已经把这些参数全部赋过值，原来的对象初始化器是在重复赋值；
-                       // 其中 _address 已改为基类的 Address 属性，初始化器里不能再写。
-                       _siemens.Add(new Siemens(item.CpuType, item.S7Address, item.S7Rack, item.S7Slot));
-                   }
-
-               }
-               else
-               {
-                   logger.Info("初始化PLC出错！请检查配置清单！");
-                   ErrorViewModel.Errornotice("PLC地址不能为空！", true, 1);
-               }
-           }
-           );
-
-
-
+            // 作用：把建连放到线程池，并显式丢弃返回的 Task。
+            // 目的：原来写的是 Task.Factory.StartNew(async () => {...})，而 lambda 里根本没有 await，
+            //      编译器会包成 Task<Task>——异常留在内层 Task 上，没有人观察，出错等于静默丢弃。
+            // 注意：本方法写入的是本实例自己的 _siemens，而点位读取用的是
+            //      ConnectDeviceViweModel._siemens（静态），两者不是同一个集合。
+            //      这是历史遗留的不一致，目前只有 PlcMessagePage 用到本命令，暂不改动行为。
+            _ = Task.Run(() =>
+            {
+                try
+                {
+                    if (InitDevice.DeviceModels is { Count: > 0 })
+                    {
+                        foreach (var item in InitDevice.DeviceModels!)
+                        {
+                            // 构造函数已经把这些参数全部赋过值，原来的对象初始化器是在重复赋值；
+                            // 其中 _address 已改为基类的 Address 属性，初始化器里不能再写。
+                            _siemens.Add(new Siemens(item.CpuType, item.S7Address, item.S7Rack, item.S7Slot));
+                        }
+                    }
+                    else
+                    {
+                        logger.Info("初始化PLC出错！请检查配置清单！");
+                        ErrorViewModel.Errornotice("PLC地址不能为空！", true, 1);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    logger.Error(ex, "建立 PLC 连接时发生异常");
+                }
+            });
         }
 
         /// <summary>
@@ -213,11 +220,15 @@ namespace 小玩意.ViewModel
         public void Stop() => _stopped = true;
         /// <summary>
         /// 向界面加载当前选中PLC的所有数据 默认优先加载第一个
+        /// 作用：起一条常驻循环，按当前选中设备刷新点位。
+        /// 目的：改用 Task.Run 而不是 Task.Factory.StartNew(async ...)。
+        ///      后者返回的是 Task&lt;Task&gt;，await 只等到"外层任务启动完成"就返回，
+        ///      循环体里的异常留在内层 Task 上、没有人观察，后台出错等于无声无息。
+        ///      Task.Run 对 Func&lt;Task&gt; 会自动解包，返回的 Task 才真正代表整段异步操作。
         /// </summary>
-        private async Task GetSelectPLCAllData()
+        private Task GetSelectPLCAllData()
         {
-
-            await Task.Factory.StartNew(async () =>
+            return Task.Run(async () =>
         {
             while (!_stopped)
             {

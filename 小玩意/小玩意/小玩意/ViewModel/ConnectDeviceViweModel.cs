@@ -580,7 +580,11 @@ namespace 小玩意.ViewModel
 
             ConnectionStateText = $"后台连接中（{devices.Count} 台）…";
 
-            Task.Factory.StartNew(() =>
+            // 作用：用 Task.Run 并显式丢弃返回的 Task。
+            // 目的：Task.Factory.StartNew 返回的 Task 没有任何人观察，
+            //      并行连接里若有未预料的异常（例如 Parallel 自身的聚合异常），只会静默消失。
+            //      Task.Run 语义更明确，异常由 App 里注册的 UnobservedTaskException 兜底记录。
+            _ = Task.Run(() =>
             {
                 _siemens ??= new List<IPlccommiunctionCommand>();
 

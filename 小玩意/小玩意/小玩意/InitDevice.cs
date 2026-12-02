@@ -78,6 +78,33 @@ namespace 小玩意
             //      合并成一个循环后，品牌只作为字段保存，协议由界面按型号识别。
             foreach (var item in Result.Sheet1)
             {
+                // 作用：过滤掉 Excel 里因为残留格式而"看起来有内容"的空行。
+                // 目的：设备名称和 IP 都空的行走下去，会生成一台没有名字也没有地址的设备，
+                //      界面上多出一个点不动的空条目，而且分不清是配置错还是程序错。
+                if (string.IsNullOrWhiteSpace(item.DeviceName) && string.IsNullOrWhiteSpace(item.Ip))
+                {
+                    continue;
+                }
+
+                // 设备名称是变量表分组的键，缺了它这台设备的点位永远挂不上，直接跳过
+                if (string.IsNullOrWhiteSpace(item.DeviceName))
+                {
+                    logger.Warn($"设备表跳过一行：缺少设备名称（IP={item.Ip}，型号={item.DeviceBrand}）");
+                    continue;
+                }
+
+                // 以下两种不阻断加载，只提示：配置写漏时设备仍可能连上（比如靠默认端口），
+                // 但至少日志里要留下线索，免得现场只能看到"这台设备连不上"
+                if (string.IsNullOrWhiteSpace(item.DeviceBrand))
+                {
+                    logger.Warn($"设备 {item.DeviceName} 没有填写型号，协议无法按品牌推断");
+                }
+
+                if (string.IsNullOrWhiteSpace(item.Ip) && string.IsNullOrWhiteSpace(item.SerialPort))
+                {
+                    logger.Warn($"设备 {item.DeviceName} 既没有 IP 也没有串口号，无法建立连接");
+                }
+
                 DeviceModels.Add(new S7Model()
                 {
                     S7Address = item.Ip,
@@ -129,6 +156,11 @@ namespace 小玩意
             {
                 AbbValuePairs.Add(new Tuple<string, string, string, string>(item.Item1,item.Item2,item.Item3,item.Item4) );
             }
+
+            // 作用：把本次加载的规模写进日志。
+            // 目的：配置问题最常见的表现是"界面上少了东西"，而看不出是哪一步丢的；
+            //      有了这行汇总，对照 Excel 的行数就能判断是解析丢了还是界面没显示。
+            logger.Info($"配置加载完成：设备 {DeviceModels.Count} 台，点位分组 {PlcValuePairs.Count} 组（{PlcValuePairs.Sum(p => p.Value.Count)} 个点位），机器人点位 {AbbValuePairs.Count} 条");
 
         }
         /// <summary>

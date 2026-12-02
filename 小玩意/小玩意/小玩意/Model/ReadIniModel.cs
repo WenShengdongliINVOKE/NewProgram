@@ -14,7 +14,9 @@
         ///      只存 IP 无法区分这些，界面也就没法按协议显示正确的参数。
         ///      第 9 列「是否连接」用于控制页面打开时是否自动建立连接：
         ///      现场调试时往往只接了其中几台 PLC，全自动连接会让程序在没接的设备上空等超时。
-        /// 列序：设备名称 / 连接方式 / 设备IP / 设备类型 / 设备型号 / 端口号 / 串口号 / 波特率 / 是否连接
+        /// 列序：设备名称 / 连接方式 / 设备IP / CPU 型号 / 品牌 / 端口号 / 串口号 / 波特率 / 是否连接
+        /// 说明：第 4 列原本叫「设备类型」，但填的一直是 S71200 / FX5U 这类 CPU 型号；
+        ///      第 5 列原本叫「设备型号」，填的却是 Siemens / SanLing 这类品牌。表头已按实际含义更正。
         /// </summary>
         public List<(string DeviceName, string ConnectionType, string Ip, string DeviceType,
                      string DeviceBrand, string Port, string SerialPort, string BaudRate,

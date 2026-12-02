@@ -57,19 +57,26 @@
 
     <!--DataGrid样式-->
     <Style TargetType="DataGrid">
-        <!--网格线颜色-->
         <Setter Property="CanUserResizeColumns" Value="false"/>
-        <Setter Property="Background" Value="#FFF7EDAD" />
+        <Setter Property="Background" Value="White" />
         <Setter Property="BorderBrush" Value="#FFF5F7F5" />
-        <Setter Property="Height" Value="10" />
+        <!--
+            高度改为随容器伸缩。
+            作用：让没有单独指定样式的 DataGrid 能正常铺满可用区域。
+            目的：这里原来被固定成 10 像素——任何直接使用 DataGrid 的界面都只显示一条缝，
+                  看起来像"表格没加载出来"，实际上是尺寸被写死了。
+                  连接设备页的点位表当初就是被这个值逼得在局部整套覆盖样式来绕开。
+        -->
+        <Setter Property="Height" Value="Auto" />
+        <!-- 网格线颜色：原来水平线是纯红（明显是调试时留下的），改成与页面一致的浅灰 -->
         <Setter Property="HorizontalGridLinesBrush">
             <Setter.Value>
-                <SolidColorBrush Color="Red"/>
+                <SolidColorBrush Color="#FFF3F4F6"/>
             </Setter.Value>
         </Setter>
         <Setter Property="VerticalGridLinesBrush">
             <Setter.Value>
-                <SolidColorBrush Color="#d6c79b"/>
+                <SolidColorBrush Color="#FFF3F4F6"/>
             </Setter.Value>
         </Setter>
     </Style>
