@@ -40,8 +40,8 @@
                   
                     <Button x:Name="Weather" Content="天气" Width="100" Margin="10,1,10,1" Style="{StaticResource ModernButtonStyle1}" CommandParameter="Weather" Click="NavigateToPage" />
 
-                    <!-- 三维数据图表：多组点云同时呈现，每组一种颜色 -->
-                    <Button x:Name="Chart3DNav" Content="数据图表" Width="100" Margin="10,1,10,1" Style="{StaticResource ModernButtonStyle1}" CommandParameter="Chart3D" Click="NavigateToPage" />
+                    <!-- 数据图表：多条曲线同时呈现，每条一种颜色 -->
+                    <Button x:Name="Chart2DNav" Content="数据图表" Width="100" Margin="10,1,10,1" Style="{StaticResource ModernButtonStyle1}" CommandParameter="Chart2D" Click="NavigateToPage" />
                 </StackPanel>
             </StackPanel>
         </Border>
