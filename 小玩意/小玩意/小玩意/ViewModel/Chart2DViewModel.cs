@@ -327,29 +327,43 @@ namespace 小玩意.ViewModel
         /// 作用：鼠标指哪里就以哪里为锚点放大或缩小，该点的位置保持不动。
         /// 目的：以视图中心缩放时，想看的位置会跑出画面，需要反复拖动才能追回来；
         ///      锚定鼠标位置是图表缩放的通用做法。
-        /// 说明：缩小到全量范围就不再继续，放大上限为原范围的 1/200，
-        ///      再放大就只剩几个采样点，连线失去意义。
+        /// 说明：边界用 Math.Clamp 夹住，而不是超限就 return。
+        ///      旧写法有两个问题：一是到了极限整个方法直接退出，滚轮表现为"滚了没反应"；
+        ///      二是拉框放大（ZoomTo）没有下限，可以框出比旧下限更小的区域，
+        ///      一旦进入那种状态，之后无论放大还是缩小都会被判定超限，视图彻底卡死。
+        ///      现在的下限取「每条曲线只剩几个采样点」的量级，比拉框能达到的更小，
+        ///      因此从任何状态都能继续缩放。
         /// </summary>
         /// <param name="anchorX">锚点的数据 X 坐标</param>
         /// <param name="anchorY">锚点的数据 Y 坐标</param>
         /// <param name="factor">缩放系数，大于 1 为放大</param>
         public void ZoomAt(float anchorX, float anchorY, float factor)
         {
-            float newWidth = (ViewXMax - ViewXMin) / factor;
-            float newHeight = (ViewYMax - ViewYMin) / factor;
+            float currentWidth = ViewXMax - ViewXMin;
+            float currentHeight = ViewYMax - ViewYMin;
 
-            float minWidth = (_dataXMax - _dataXMin) / 200f;
-            float minHeight = (_dataYMax - _dataYMin) / 200f;
+            if (currentWidth <= 0 || currentHeight <= 0) return;
 
-            // 已到极限就不再缩放，否则会变成"滚了没反应"的错觉
-            if (newWidth < minWidth || newHeight < minHeight) return;
+            float dataWidth = _dataXMax - _dataXMin;
+            float dataHeight = _dataYMax - _dataYMin;
 
-            // 不允许缩得比全量还大
-            if (newWidth > _dataXMax - _dataXMin || newHeight > _dataYMax - _dataYMin) return;
+            float minWidth = dataWidth / 100_000f;
+            float minHeight = dataHeight / 100_000f;
+
+            // 夹住而不是退出：到边界时只停住超限的方向，另一个方向仍可继续缩放
+            float newWidth = Math.Clamp(currentWidth / factor, minWidth, dataWidth);
+            float newHeight = Math.Clamp(currentHeight / factor, minHeight, dataHeight);
+
+            // 范围没有实际变化说明已经顶到上下界，不必重绘
+            if (MathF.Abs(newWidth - currentWidth) < 1e-6f &&
+                MathF.Abs(newHeight - currentHeight) < 1e-6f)
+            {
+                return;
+            }
 
             // 保持锚点在视图中的相对位置不变
-            float ratioX = (anchorX - ViewXMin) / (ViewXMax - ViewXMin);
-            float ratioY = (anchorY - ViewYMin) / (ViewYMax - ViewYMin);
+            float ratioX = (anchorX - ViewXMin) / currentWidth;
+            float ratioY = (anchorY - ViewYMin) / currentHeight;
 
             ViewXMin = anchorX - newWidth * ratioX;
             ViewXMax = ViewXMin + newWidth;
