@@ -66,45 +66,117 @@ namespace 小玩意
         /// </summary>
         public int count { get; set; }
         /// <summary>
-        /// 扫描到的机器人队列
+        /// 扫描到的机器人队列，调用 Scan() 之后才有内容
         /// </summary>
-        public ControllerInfo[] controllerInfo;
+        public ControllerInfo[] controllerInfo = Array.Empty<ControllerInfo>();
 
-        public List<AbbRobotCommunication> abbRobots { get; set; }
         /// <summary>
-        /// 初始化并扫描环境内的机器人
+        /// 初始化通讯对象。
+        /// 作用：只做字段初始化，不扫描也不连接。
+        /// 目的：原来这个构造函数会扫描整个局域网并调用 ConnAllRobot 把**所有**机器人一次连上——
+        ///      new 一个"通讯对象"顺手把现场所有控制器都占了连接，调用方既控制不了时机，
+        ///      界面上也没有机会显示"正在扫描"或让操作员选一台再连。
+        ///      扫描与连接改为由调用方显式触发。
         /// </summary>
         public AbbRobotCommunication()
         {
-            Tuple<List<AbbRobotCommunication>, ControllerInfo[]> tuple = GetABBRobot();
-            this.controllerInfo = tuple.Item2;
-            //this.abbRobots = tuple.Item1;
-            this.count = controllerInfo.Length;
-            ConnAllRobot();
         }
+
         /// <summary>
-        /// 连接机器人
+        /// 扫描局域网内的 ABB 控制器。
+        /// 作用：执行一次网络扫描，把结果存进 controllerInfo 并返回。
+        /// 目的：扫描要发广播、等应答，耗时从几百毫秒到几秒不等，必须由调用方决定何时执行，
+        ///      才好据此在界面上给出"正在扫描"的反馈，避免列表长时间空白让人以为程序卡死。
         /// </summary>
-        /// <param name="index">选择要链接的机器人</param>
-        /// <returns></returns>
+        /// <returns>扫描到的控制器数组；失败或没扫到时为空数组</returns>
+        public ControllerInfo[] Scan()
+        {
+            controllerInfo = ScanControllers();
+            count = controllerInfo.Length;
+
+            logger.Info($"扫描完成，共发现 {count} 台 ABB 控制器");
+            return controllerInfo;
+        }
+
+        /// <summary>当前是否有已连接的控制器</summary>
+        public bool IsConnected => controller?.Connected == true;
+
+        /// <summary>当前已连接的控制器名称；未连接时为空</summary>
+        public string ConnectedName => controller?.Name ?? string.Empty;
+
+        /// <summary>
+        /// 连接指定名称的机器人。
+        /// 作用：按控制器名称建立会话并登录，把该控制器设为当前操作对象。
+        /// 目的：扫描只是"发现"，真正读写 RAPID 变量前必须建立会话并登录；
+        ///      名称来自扫描结果中的 ControllerInfo.Name，不能用 IP 代替——
+        ///      同一控制器可能有多个系统名，SDK 按名称区分。
+        /// </summary>
+        /// <param name="name">控制器名称，取自扫描结果的 Name 字段</param>
+        /// <returns>是否连接成功</returns>
         public bool ConnRobot(string name)
         {
+            ControllerInfo? info = controllerInfo.FirstOrDefault(o => o.Name == name);
 
-            controller = Controller.Connect(controllerInfo.FirstOrDefault(o => o.Name == name), ConnectionType.Standalone, false);
-            if (controller != null)
+            if (info is null)
             {
-                if (controller.Connected == true)
-                {
-                    controller.Logon(UserInfo.DefaultUser);
-                    tRob1 = controller.Rapid.GetTask("T_ROB1");
-                    logger.Info($"机器人:{controller.Name} 连接成功");
-                    return true;
-                }
+                // 名称对不上说明界面上的列表和当前扫描结果已经不同步（例如重新扫描后列表没刷新），
+                // 这时候去 Connect(null) 会在 SDK 内部抛异常，先挡掉
+                logger.Warn($"未找到名为「{name}」的控制器，无法连接");
                 return false;
             }
-            return false;
 
+            try
+            {
+                // 作用：先释放上一个会话。
+                // 目的：同时持有多个控制器连接会占用控制器侧的连接数，
+                //      切换几次之后新连接会被直接拒绝。SDK 里释放要走 Logoff + Dispose，
+                //      没有独立的 Disconnect 方法。
+                if (controller is not null)
+                {
+                    try
+                    {
+                        if (controller.Connected) controller.Logoff();
+                        controller.Dispose();
+                    }
+                    catch (Exception ex)
+                    {
+                        // 释放旧连接失败不该阻断新连接，记一条日志继续
+                        logger.Warn(ex, "释放上一个机器人连接时出错，已忽略");
+                    }
 
+                    controller = null;
+                }
+
+                controller = Controller.Connect(info, ConnectionType.Standalone, false);
+
+                if (controller is null || !controller.Connected)
+                {
+                    logger.Warn($"连接机器人 {name} 失败：控制器未进入已连接状态");
+                    return false;
+                }
+
+                controller.Logon(UserInfo.DefaultUser);
+
+                // 作用：单独 try 住取任务这一步。
+                // 目的：不是每个系统都有 T_ROB1（多任务系统可能叫别的名字），
+                //      取不到任务不该判定为"连接失败"——连接本身是成功的，只是没有默认任务。
+                try
+                {
+                    tRob1 = controller.Rapid.GetTask("T_ROB1");
+                }
+                catch (Exception ex)
+                {
+                    logger.Warn(ex, $"机器人 {name} 已连接，但未取到 T_ROB1 任务");
+                }
+
+                logger.Info($"机器人：{controller.Name} 连接成功");
+                return true;
+            }
+            catch (Exception ex)
+            {
+                logger.Error(ex, $"连接机器人 {name} 失败");
+                return false;
+            }
         }
 
         /// <summary>
@@ -157,51 +229,45 @@ namespace 小玩意
 
 
         /// <summary>
-        /// 扫描机器人
+        /// 扫描局域网内的 ABB 控制器。
+        /// 作用：调用 SDK 的 NetworkScanner 找同一网段内的控制器，返回其信息数组。
+        /// 目的：机器人不在配置表里——它的名称、IP、系统名只有扫描之后才知道，
+        ///      所以必须"先发现、再让操作员选、最后连接"，不能像 PLC 那样从 Excel 读。
+        /// 说明：原实现在循环里执行 abbRobotCommunications.Add(this)，把同一个对象加了 N 次，
+        ///      字段还被最后一次循环覆盖，结果是"每一条都显示最后一台机器人的信息"。
+        ///      这里直接返回 SDK 的 ControllerInfo 数组，由调用方按需转成界面模型，
+        ///      不再让通讯类兼当数据类。
         /// </summary>
-        /// <returns>返回扫描到的所有机器人信息 Tuple<List<AbbRobotCommunication>返回一些基础信息，ControllerInfo[]返回详细信息 </returns>
-        private Tuple<List<AbbRobotCommunication>, ControllerInfo[]> GetABBRobot()
+        /// <returns>扫描到的控制器数组；失败或没扫到时为空数组</returns>
+        private ControllerInfo[] ScanControllers()
         {
+            var scanner = new NetworkScanner();
 
-            NetworkScanner scanner = new NetworkScanner();
-            ControllerInfo[] controllers;/*= new ControllerInfo[10];*/
-
-            //用于接收所返回的机器人信息类
-
-            List<AbbRobotCommunication> abbRobotCommunications = new List<AbbRobotCommunication>();
-            //List<Controller> controllerList = new List<Controller>();
-            //abbRobotCommunications.Add(new AbbRobotCommunication());
             try
-            {   //扫描环境内的机器人
-                scanner.Scan();
-                controllers = new ControllerInfo[scanner.GetControllers(NetworkScannerSearchCriterias.Virtual).Length];
-                controllers = scanner.GetControllers(NetworkScannerSearchCriterias.Virtual);
-                foreach (ControllerInfo controller in controllers)
-                {
-                    this.SystemVersion = controller.Version.ToString();
-                    this.SystemVersion = controller.Version.ToString();
-                    this.SystemName = controller.SystemName;
-                    this.IpAddress = controller.IPAddress.ToString();
-                    this.Id = +1;
-                    abbRobotCommunications.Add(this);
-                    logger.Info($"扫描到机器人:{controller.Name} \n IP地址:{controller.IPAddress.ToString()} \n 系统名称:{controller.SystemName} \n 系统版本:{controller.Version.ToString()} \n 是否为虚拟机:{controller.IsVirtual}");
-
-                }
-                return Tuple.Create(abbRobotCommunications, controllers);
-
-
-
-            }
-            catch (System.Exception ex)
             {
-                //TODO: 此处需要增加日志
-                logger.Info($"未扫描到机器人 错误信息：{ex.ToString()}");
-                //ErrorBox.Show($"未扫描到机器人 错误信息：{ex.ToString()}", true);
-                return Tuple.Create(new List<AbbRobotCommunication>(), new ControllerInfo[scanner.GetControllers(NetworkScannerSearchCriterias.Virtual).Length]);
+                // 作用：先发起扫描再取结果。
+                // 目的：GetControllers 取的是上一次扫描的缓存结果，不先 Scan 拿到的是空集合。
+                scanner.Scan();
 
+                ControllerInfo[] controllers = scanner.GetControllers(NetworkScannerSearchCriterias.Virtual);
+
+                foreach (ControllerInfo info in controllers)
+                {
+                    // 信息全部输出到日志：现场排查"为什么列表里少了一台"时，
+                    // 需要知道扫描到底看见了什么（名称、IP、系统、版本、是否虚拟机）
+                    logger.Info($"扫描到机器人：{info.Name} | IP：{info.IPAddress} | 系统：{info.SystemName} | 版本：{info.Version} | 虚拟：{info.IsVirtual}");
+                }
+
+                return controllers;
             }
-
-
+            catch (Exception ex)
+            {
+                // 作用：把扫描异常收口成空数组。
+                // 目的：没接控制器、网段不通、SDK 权限不足都会走到这里；
+                //      返回空数组让界面显示"未扫描到机器人"，而不是抛异常把整个页面打挂。
+                logger.Error(ex, "扫描 ABB 控制器失败");
+                return Array.Empty<ControllerInfo>();
+            }
         }
         /// <summary>
         /// 让当前选择的这个机器人对象生效 选择哪个机器人 就使用哪个机器人

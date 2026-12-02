@@ -98,16 +98,48 @@
                 </StackPanel>
 
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <!--
+                        连接状态胶囊。
+                        作用：显示当前选中机器人有没有连上。
+                        目的：连接是手动触发的，如果不给反馈，操作员点完按钮
+                              只能从底部一行小字判断结果，很容易以为没生效。
+                    -->
+                    <Border Background="White" CornerRadius="12" Padding="12,5"
+                            BorderBrush="#FFE5E7EB" BorderThickness="1" Margin="0,0,10,0">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Ellipse Width="7" Height="7" Margin="0,0,6,0">
+                                <Ellipse.Style>
+                                    <Style TargetType="Ellipse">
+                                        <Setter Property="Fill" Value="#FF9CA3AF"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsConnected}" Value="True">
+                                                <Setter Property="Fill" Value="#FF16A34A"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Ellipse.Style>
+                            </Ellipse>
+                            <TextBlock Text="{Binding ConnectedText}"
+                                       FontSize="12" Foreground="#FF374151" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Border>
+
                     <Border Background="White" CornerRadius="12" Padding="12,5"
                             BorderBrush="#FFE5E7EB" BorderThickness="1" Margin="0,0,10,0">
                         <TextBlock Text="{Binding RobotModels.Count, StringFormat={}{0} 台机器人}"
                                    FontSize="12" Foreground="#FF374151"/>
                     </Border>
-                    <Border Background="White" CornerRadius="12" Padding="12,5"
-                            BorderBrush="#FFE5E7EB" BorderThickness="1">
-                        <TextBlock Text="{Binding AbbRobotValueModels.Count, StringFormat={}{0} 个点位}"
-                                   FontSize="12" Foreground="#FF374151"/>
-                    </Border>
+
+                    <Button Content="{Binding ScanButtonText}"
+                            Command="{Binding ScanCommand}"
+                            Width="110" Height="36" FontSize="13"
+                            Margin="0,0,8,0"
+                            Style="{StaticResource ModernButtonStyle1}"/>
+
+                    <Button Content="{Binding ConnectButtonText}"
+                            Command="{Binding ConnectCommand}"
+                            Width="150" Height="36" FontSize="13"
+                            Style="{StaticResource ModernButtonStyle1}"/>
                 </StackPanel>
             </Grid>
         </Border>
@@ -124,7 +156,7 @@
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Top" Margin="0,0,0,14">
                         <TextBlock Text="已扫描到的机器人" Style="{StaticResource CardTitleStyle}"/>
-                        <TextBlock Text="启动时自动扫描同一网段内的控制器"
+                        <TextBlock Text="控制器后上电或换了网段时，点右上角「重新扫描」重新发现"
                                    FontSize="11" Foreground="#FF9CA3AF" Margin="0,4,0,0"/>
                     </StackPanel>
 
@@ -172,7 +204,11 @@
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Top" Margin="0,0,0,14">
                         <TextBlock Text="机器人点位" Style="{StaticResource CardTitleStyle}"/>
-                        <TextBlock Text="RAPID 变量与信号的当前值"
+                        <!--
+                            说明：点位数据源还没接上——变量表第 3 张工作表的读取代码在 ReadExecl 里是注释掉的。
+                            这里如实写出来，避免操作员看到空表格以为连接失败。
+                        -->
+                        <TextBlock Text="RAPID 变量与信号（点位配置尚未接入，暂为空）"
                                    FontSize="11" Foreground="#FF9CA3AF" Margin="0,4,0,0"/>
                     </StackPanel>
 
@@ -214,8 +250,20 @@
         <!-- ============ 状态栏 ============ -->
         <Border Grid.Row="2" Background="White" Padding="24,10"
                 BorderBrush="#FFE5E7EB" BorderThickness="0,1,0,0">
-            <TextBlock Text="提示：打开本页时会扫描并连接网段内的 ABB 控制器，扫描期间机器人数可能为空。"
-                       FontSize="12" Foreground="#FF9CA3AF"/>
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- 状态文字全部由视图模型给出：扫描中/扫描结果/连接中/连接结果 -->
+                <TextBlock Text="{Binding StatusText}"
+                           FontSize="12" Foreground="#FF374151" VerticalAlignment="Center"/>
+
+                <TextBlock Grid.Column="1"
+                           Text="提示：机器人不在配置表中，需先扫描再连接"
+                           FontSize="11" Foreground="#FF9CA3AF" VerticalAlignment="Center"/>
+            </Grid>
         </Border>
     </Grid>
 </Page>
