@@ -362,6 +362,39 @@ namespace 小玩意.ViewModel
         }
 
         /// <summary>
+        /// 缩放到指定数据范围。
+        /// 作用：把视图直接设为给定矩形，用于"拉框放大"——框住哪块就放大到哪块。
+        /// 目的：框选放大比滚轮更精准，尤其是想看某个尖峰或某段平台期的局部细节时，
+        ///      滚轮要反复微调，框一下就能到位。
+        /// 说明：调用方传入的两个角可能是任意顺序（从右下往左上拉框），这里先归一化；
+        ///      范围过小（几乎框成一条线）时直接忽略，否则会把视图压成无效值。
+        /// </summary>
+        /// <param name="x1">框选一角的 X</param>
+        /// <param name="y1">框选一角的 Y</param>
+        /// <param name="x2">框选另一角的 X</param>
+        /// <param name="y2">框选另一角的 Y</param>
+        public void ZoomTo(float x1, float y1, float x2, float y2)
+        {
+            float xMin = MathF.Min(x1, x2);
+            float xMax = MathF.Max(x1, x2);
+            float yMin = MathF.Min(y1, y2);
+            float yMax = MathF.Max(y1, y2);
+
+            if (xMax - xMin <= 0.001f || yMax - yMin <= 0.001f) return;
+
+            // 不放大到比全量更宽的范围（拉框比当前视图还大时等价于缩小）
+            if (xMax - xMin > _dataXMax - _dataXMin || yMax - yMin > _dataYMax - _dataYMin) return;
+
+            ViewXMin = xMin;
+            ViewXMax = xMax;
+            ViewYMin = yMin;
+            ViewYMax = yMax;
+
+            ClampToData();
+            RaiseViewChanged();
+        }
+
+        /// <summary>
         /// 平移视图。
         /// 作用：按数据坐标的增量整体移动可视窗口。
         /// 目的：放大后需要沿时间轴前后查看，拖拽是最自然的方式。

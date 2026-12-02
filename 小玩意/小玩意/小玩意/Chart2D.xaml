@@ -40,7 +40,7 @@
 
                 <StackPanel VerticalAlignment="Center">
                     <TextBlock Text="数据图表" FontSize="21" FontWeight="SemiBold" Foreground="#FF111827"/>
-                    <TextBlock Text="多条曲线同时呈现 · 每条一种颜色 · 滚轮缩放 / 拖拽平移"
+                    <TextBlock Text="多条曲线同时呈现 · 悬停查看数值 · 左键框选放大"
                                FontSize="12" Foreground="#FF6B7280" Margin="0,4,0,0"/>
                 </StackPanel>
 
@@ -83,8 +83,10 @@
                         <StackPanel>
                             <TextBlock Text="操作" FontSize="11" FontWeight="SemiBold"
                                        Foreground="#FF6B7280" Margin="0,0,0,6"/>
-                            <TextBlock Text="滚轮：以光标为中心缩放" FontSize="11" Foreground="#FF9CA3AF" Margin="0,0,0,3"/>
-                            <TextBlock Text="拖拽：平移视图" FontSize="11" Foreground="#FF9CA3AF"/>
+                            <TextBlock Text="悬停：查看数据点数值" FontSize="11" Foreground="#FF9CA3AF" Margin="0,0,0,3"/>
+                            <TextBlock Text="左键拖拽：框选放大" FontSize="11" Foreground="#FF9CA3AF" Margin="0,0,0,3"/>
+                            <TextBlock Text="右键拖拽：平移视图" FontSize="11" Foreground="#FF9CA3AF" Margin="0,0,0,3"/>
+                            <TextBlock Text="滚轮：以光标为中心缩放" FontSize="11" Foreground="#FF9CA3AF"/>
                         </StackPanel>
                     </Border>
 
@@ -122,9 +124,10 @@
                     CornerRadius="8" ClipToBounds="True">
                 <skia:SKElement x:Name="Surface"
                                 PaintSurface="OnPaintSurface"
-                                MouseLeftButtonDown="OnMouseDown"
-                                MouseLeftButtonUp="OnMouseUp"
+                                MouseDown="OnMouseDown"
+                                MouseUp="OnMouseUp"
                                 MouseMove="OnMouseMove"
+                                MouseLeave="OnMouseLeave"
                                 MouseWheel="OnMouseWheel"/>
             </Border>
         </Grid>
