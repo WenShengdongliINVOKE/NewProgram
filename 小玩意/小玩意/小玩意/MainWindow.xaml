@@ -31,7 +31,7 @@
         <Border Grid.Row="0" Background="#F5F5F5" Padding="10">
             <StackPanel Orientation="Horizontal">
                 <TextBlock Text="界面导航" FontSize="20" FontWeight="Bold" VerticalAlignment="Center"/>
-                <StackPanel Orientation="Horizontal" Margin="20 0 0 0">
+                <StackPanel x:Name="NavButtonPanel" Orientation="Horizontal" Margin="20 0 0 0">
                     <Button x:Name="ConnectDevice" Content="连接设备" Width="100" Height="40" Margin=" 10,1,10,1" Style="{StaticResource ModernButtonStyle1}" CommandParameter="ConnectDevice"  Click="NavigateToPage"/>
                     <Button x:Name="AxisNav" Content="轴控制" Width="100" Margin=" 10,1,10,1" Style="{StaticResource ModernButtonStyle1}"  CommandParameter="AxisControl"  Click="NavigateToPage"/>
                     <Button x:Name="VisionNav" Content="视觉识别" Width="100" Margin=" 10,1,10,1" Style="{StaticResource ModernButtonStyle1}" CommandParameter = "VisionRecognition"  Click="NavigateToPage"/>

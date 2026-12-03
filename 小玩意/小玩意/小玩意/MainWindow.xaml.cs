@@ -34,6 +34,7 @@ namespace 小玩意
             this.MaxHeight = SystemParameters.PrimaryScreenHeight;
             // 默认导航到首页
             NavigateToPage("ConnectDevice.xaml", null);
+
             logger.Info("程序启动成功！");
             //readIniModel = ReadExecl.ReadIniFile();
 
@@ -132,21 +133,33 @@ namespace 小玩意
         /// 注意：这里逐个重置而不是遍历，是因为按钮不在同一个容器里，
         ///      遍历要额外做可视化树查找，反而更容易出错。
         /// </summary>
-        private void HighlightNavButton(Button activeButton)
+        /// <summary>
+        /// 高亮当前导航按钮。
+        /// 作用：把导航区所有按钮的文字恢复成黑色，再把选中的那个改成蓝色。
+        /// 目的：原实现逐个写死按钮名（ConnectDevice、AxisNav……），每新增一个导航按钮
+        ///      都必须记得在这里补一行，否则新按钮点过之后颜色不会被复位——
+        ///      表现为"点过数据图表，再点别的页面，数据图表还是蓝的"。
+        ///      改成按容器遍历后，新增按钮不需要再改动这里。
+        /// 说明：虽然当前所有按钮都套了同一套模板，但样式里的 Foreground 是白色，
+        ///      与这里的黑色复位不一致；统一按黑色复位，选中项用蓝色，视觉上才有明确区分。
+        /// </summary>
+        /// <param name="activeButton">当前选中的按钮；为空时只做复位</param>
+        private void HighlightNavButton(Button? activeButton)
         {
-            // 重置所有按钮样式
-            ConnectDevice.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FF000000"));
-            AxisNav.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FF000000"));
-            VisionNav.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FF000000"));
-            ContactBtn.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FF000000"));
-            ccc.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FF000000"));
-            Weather.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FF000000"));
+            // 作用：逐个复位为黑色。
+            // 目的：只处理按钮类型，容器里若以后混入分隔线之类的元素不受影响。
+            foreach (object child in NavButtonPanel.Children)
+            {
+                if (child is Button button)
+                {
+                    button.Foreground = new SolidColorBrush(Colors.Black);
+                }
+            }
 
             // 高亮当前按钮
-            if (activeButton != null)
+            if (activeButton is not null)
             {
-                activeButton.Foreground = new System.Windows.Media.SolidColorBrush(
-                    (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#1E88E5"));
+                activeButton.Foreground = new SolidColorBrush(Color.FromRgb(0x1E, 0x88, 0xE5));
             }
         }
 
