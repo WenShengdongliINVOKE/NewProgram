@@ -42,6 +42,9 @@
 
                     <!-- 数据图表：多条曲线同时呈现，每条一种颜色 -->
                     <Button x:Name="Chart2DNav" Content="数据图表" Width="100" Margin="10,1,10,1" Style="{StaticResource ModernButtonStyle1}" CommandParameter="Chart2D" Click="NavigateToPage" />
+
+                    <!-- 数据采集：按工艺段平铺全部点位，显示实时值与上下限 -->
+                    <Button x:Name="AcquisitionNav" Content="数据采集" Width="100" Margin="10,1,10,1" Style="{StaticResource ModernButtonStyle1}" CommandParameter="DataAcquisition" Click="NavigateToPage" />
                 </StackPanel>
             </StackPanel>
         </Border>

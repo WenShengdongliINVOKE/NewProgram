@@ -61,13 +61,14 @@
         <Setter Property="Background" Value="White" />
         <Setter Property="BorderBrush" Value="#FFF5F7F5" />
         <!--
-            高度改为随容器伸缩。
-            作用：让没有单独指定样式的 DataGrid 能正常铺满可用区域。
-            目的：这里原来被固定成 10 像素——任何直接使用 DataGrid 的界面都只显示一条缝，
-                  看起来像"表格没加载出来"，实际上是尺寸被写死了。
-                  连接设备页的点位表当初就是被这个值逼得在局部整套覆盖样式来绕开。
+            这里刻意不设 Height。
+            作用：让 DataGrid 跟随父容器的可用空间自动拉伸。
+            目的：原来被固定成 10 像素，任何直接用 DataGrid 的界面都只显示一条缝，
+                  看起来像"表格没加载出来"，实际上是尺寸被写死了；
+                  后来改成 Auto 也不对——Auto 是按内容撑高，表格空的时候只剩表头，
+                  同样填不满区域。不设这个属性，WPF 才会用默认的拉伸行为。
+                  需要按内容高度的页面（例如详情面板里的点位表）自己在控件上写 Height="Auto"。
         -->
-        <Setter Property="Height" Value="Auto" />
         <!-- 网格线颜色：原来水平线是纯红（明显是调试时留下的），改成与页面一致的浅灰 -->
         <Setter Property="HorizontalGridLinesBrush">
             <Setter.Value>

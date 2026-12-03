@@ -21,7 +21,17 @@
         public List<(string DeviceName, string Category, string ConnectionType, string Ip, string DeviceType,
                      string DeviceBrand, string Port, string SerialPort, string BaudRate,
                      string AutoConnect)> Sheet1 { get; set; } = new();
-        public List<Tuple<string, string, string, string, string>> Sheet2 { get; set; } = new List<Tuple<string, string, string, string, string>>();
+        /// <summary>
+        /// 变量表（第 2 个工作表）。
+        /// 作用：保存每个点位的设备归属、名称、类型、地址，以及工艺段与正常范围。
+        /// 目的：前五列是读数必需的信息；后三列（工艺段、上限、下限）是采集页面用的——
+        ///      采集页要按工序把点位分组，并对越界值做出提示，这些信息只能在配置里给。
+        /// 兼容：旧版配置表只有前五列，后三列读到空串，对应点位只是不做工艺分组和越界判断，
+        ///      不影响读取本身。
+        /// 列序：设备名称 / 变量名称 / 数据类型 / DB地址 / 设备型号 / 工艺段 / 上限 / 下限
+        /// </summary>
+        public List<(string DeviceName, string VariableName, string DataType, string Address,
+                     string DeviceBrand, string Section, string Max, string Min)> Sheet2 { get; set; } = new();
         public List<Tuple<string, string, string, string, string>> Sheet3 { get; set; } = new List<Tuple<string, string, string, string, string>>();
         public List<Tuple<string, string, string, string, string>> Sheet4 { get; set; } = new List<Tuple<string, string, string, string, string>>();
         public List<Tuple<string, string, string, string, string>> Sheet5 { get; set; } = new List<Tuple<string, string, string, string, string>>();

@@ -61,10 +61,10 @@ namespace 小玩意
                     rowData.Sheet1.Add((v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9]));
                 }
 
-                // 变量表：设备名称 / 变量名称 / 数据类型 / DB地址 / 设备型号
-                foreach (string[] v in ReadSheetRows(workbook, 2, 5))
+                // 变量表：设备名称 / 变量名称 / 数据类型 / DB地址 / 设备型号 / 工艺段 / 上限 / 下限
+                foreach (string[] v in ReadSheetRows(workbook, 2, 8))
                 {
-                    rowData.Sheet2.Add(new Tuple<string, string, string, string, string>(v[0], v[1], v[2], v[3], v[4]));
+                    rowData.Sheet2.Add((v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7]));
                 }
 
                 // 机器人点位表：机器人名称 / 数据名称 / 数据类型 / 所属程序（第 5 列补空，适配五元组）

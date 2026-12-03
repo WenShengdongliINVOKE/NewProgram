@@ -75,6 +75,17 @@ namespace 小玩意
             = new Dictionary<string, List<Tuple<string, PlcDataType, string>>>(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>
+        /// 全部采集点位的完整定义，按变量表行序保存。
+        /// 作用：提供比 PlcValuePairs 更完整的信息——除了设备、名称、类型、地址，
+        ///      还带着工艺段与正常范围，供采集页面分组和越界判断。
+        /// 目的：PlcValuePairs 是为"读数"服务的，只保留读数必需的三项；
+        ///      采集页面还要工艺段和上下限，如果为此改造 PlcValuePairs，
+        ///      详情面板那边的元组结构也要跟着动，会牵连一大片。
+        ///      单独存一份，两边各取所需。
+        /// </summary>
+        public static List<PointDefinition> PointDefinitions { get; } = new();
+
+        /// <summary>
         /// 按设备名称取点位定义。
         /// 作用：查不到时返回空列表，不返回 null。
         /// 目的：调用方会直接把这个结果交给批量读取方法，返回 null 会让每个调用处都得写一次判空；
@@ -185,7 +196,7 @@ namespace 小玩意
                 //      上层只能拿到"一串子列表"，无法判断哪一组属于哪台设备。
                 foreach (var item in Result.Sheet2)
                 {
-                    string deviceName = item.Item1;
+                    string deviceName = item.DeviceName;
 
                     // 设备名为空的行无法归属，跳过而不是塞进某个默认设备
                     if (string.IsNullOrWhiteSpace(deviceName)) continue;
@@ -198,8 +209,24 @@ namespace 小玩意
 
                     try
                     {
+                        // 类型只解析一次：下面两处都要用，分别调用会在类型写错时
+                        // 先抛一次、再被 catch 吞掉，日志里出现两条重复错误。
+                        PlcDataType dataType = GetPlcDataType(item.DataType);
+
                         // 元组含义：变量名称 / 数据类型 / DB地址
-                        pairs.Add(Tuple.Create(item.Item2, GetPlcDataType(item.Item3), item.Item4));
+                        pairs.Add(Tuple.Create(item.VariableName, dataType, item.Address));
+
+                        // 采集页面用的完整定义：额外带上工艺段与上下限
+                        PointDefinitions.Add(new PointDefinition
+                        {
+                            DeviceName = deviceName,
+                            VariableName = item.VariableName,
+                            Address = item.Address,
+                            DataType = dataType,
+                            Section = item.Section,
+                            Max = ParseBound(item.Max),
+                            Min = ParseBound(item.Min)
+                        });
                     }
                     catch (ArgumentException ex)
                     {
@@ -207,7 +234,7 @@ namespace 小玩意
                         // 目的：GetPlcDataType 遇到不认识的字会抛异常，原来一路抛到构造函数，
                         //      结果是"配置表里有一格填错，整台设备的点位全加载不出来"，
                         //      而且错误信息只说是类型不支持，不说是哪一行。
-                        logger.Error(ex, $"变量表第 {deviceName} 设备的点位「{item.Item2}」类型无法识别，已跳过");
+                        logger.Error(ex, $"变量表第 {deviceName} 设备的点位「{item.VariableName}」类型无法识别，已跳过");
                     }
                 }
             foreach (var item in Result.Sheet3)
@@ -290,6 +317,15 @@ namespace 小玩意
         /// <returns>是否为 TRUE</returns>
         private static bool IsTrue(string? value)
             => !string.IsNullOrWhiteSpace(value) && value.Trim().ToUpperInvariant() == "TRUE";
+
+        /// <summary>
+        /// 解析上下限。
+        /// 作用：把配置单元格转成可比较的数值，空值或非数字返回 null。
+        /// 目的：null 表示"这个点位不做越界判断"，与 0 有本质区别——
+        ///      若把空白当成 0，所有正值都会被误判成超上限，满屏飘红。
+        /// </summary>
+        private static float? ParseBound(string? value)
+            => float.TryParse(value, out float result) ? result : null;
 
         /// <summary>
         /// 归一化设备类别。
